@@ -35,6 +35,17 @@ that you must read explicitly (see below); reusable workflows live in
 
 4. If a requested change conflicts with these documents, do not silently work around them. Update the relevant ADR/requirement in the same change or surface the conflict. Never change an accepted architectural decision without updating or adding an ADR.
 
+## Development priorities (ADR-0022)
+
+Ship early and improve continuously, without relaxing law, privacy, listing rights or serious security.
+
+- Judge work by user value (published places, UX, practicality), development effort, operating burden and time to
+  release — not by quality assurance alone.
+- Separate release-blocking quality from quality that can improve after release; a low-risk issue never stops
+  unrelated work. Do not build features only to verify other features; reuse existing evidence and tests.
+- Batch approvals per reasonable work unit. Show uncertainty instead of withholding a rights-cleared listing.
+- **Never report an unverified item as PASS/DONE.** Deferred items carry a reason and residual risk.
+
 ## Non-negotiable product rules
 
 - The app locates **permitted smoking locations / ashtrays**; it must not market or celebrate tobacco use.

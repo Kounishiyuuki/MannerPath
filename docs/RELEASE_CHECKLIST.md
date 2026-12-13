@@ -141,6 +141,11 @@ Later data updates are blue/green (`OPERATIONS.md` step 6); keep the previous da
 
 ## 4. Open items
 
+**2026-12-13 (ADR-0022):** the 2026-10-04 release freeze on new data sources is lifted — sources are added by batched
+approval (`DATA_POLICY.md`). Backend code changes still follow normal review. "Before report intake" items below belong
+to the report activation gate (`V1_APP_STORE_RELEASE_GATE.md` §4), not to browse-first v1.0. Security release evidence is
+listed once in `SECURITY_RELEASE_GATE.md` "2026-12-13 consolidation".
+
 **Release freeze (2026-10-04, release candidate on d511f1a).** Backend code is frozen for v1: no new architecture,
 features or data sources. Only P0 fixes and small, local P1 fixes land before submission. The read-only v1 release
 needs no secret and no Developer Program item; production backend launch is completed (postdeployment
