@@ -157,7 +157,8 @@ class StoreCopyTests(unittest.TestCase):
         self.assertIn("**SUBMISSION: BLOCKED.", packet)
         self.assertIn("NOT RUN here", packet)
         self.assertIn("Destination results do not sync to Watch", packet)
-        self.assertIn("no data additions until separately approved", GATE.read_text(encoding="utf-8"))
+        # ADR-0022 lifted the 2026-10-24 freeze; additions must go through batched source approval.
+        self.assertIn("added through batched approval", GATE.read_text(encoding="utf-8"))
 
     def test_full_enabled_description_is_valid_and_does_not_mix_disabled_copy(self):
         root = DOCS / "release" / "submission-v1"
