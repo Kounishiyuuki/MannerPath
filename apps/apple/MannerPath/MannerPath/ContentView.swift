@@ -10,6 +10,8 @@ struct ContentView: View {
     @AppStorage("eligibilityNoticeAccepted") private var eligibilityNoticeAccepted = false
     @State private var model = NearbyComposition.makeModel()
     @State private var reportModel = ReportComposition.makeModel()
+    /// Off in v1.0 Release (ReportFeature): every report entry, section and availability check below is left out.
+    private let reportsEnabled = ReportFeature.isEnabled
     @State private var showingReport = false
     @State private var showingQuickConfirm = false
     @State private var showingIntakePaused = false
@@ -54,7 +56,7 @@ struct ContentView: View {
         // the sheet's bottom bar takes over; while searching, a row under the results does. VoiceOver never meets two.
         // Shown even while intake is paused, so the feature can be found; tapping it then explains the pause.
         .overlay(alignment: .topTrailing) {
-            if sheetDetent != .large, !searchPresented, !searchFocused, !isShowingSearchResults {
+            if reportsEnabled, sheetDetent != .large, !searchPresented, !searchFocused, !isShowingSearchResults {
                 mapReportButton.padding(.trailing, 16).padding(.top, 8)
             }
         }
@@ -107,7 +109,7 @@ struct ContentView: View {
                     }
                     // Searching hides the map and the large-detent bar, so the report entry follows the results: a
                     // place that is not found can be reported from here, with the keyboard still open.
-                    if searchPresented || searchFocused || isShowingSearchResults {
+                    if reportsEnabled, searchPresented || searchFocused || isShowingSearchResults {
                         Section { searchReportButton }.listRowBackground(Color.clear)
                     }
                     if model.browsingCoordinate == nil {
@@ -121,13 +123,15 @@ struct ContentView: View {
                     Section {
                         locationSection
                     }.listRowBackground(Color.clear)
-                    if model.browsingCoordinate != nil {
+                    if reportsEnabled, model.browsingCoordinate != nil {
                         nearbyTasksSection.listRowBackground(Color.clear)
                     }
                     destinationSection.listRowBackground(Color.clear)
-                    Section {
-                        reportSection
-                    }.listRowBackground(Color.clear)
+                    if reportsEnabled {
+                        Section {
+                            reportSection
+                        }.listRowBackground(Color.clear)
+                    }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
@@ -204,7 +208,8 @@ struct ContentView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
-                        AboutPrivacyView(sources: model.sources, reportModel: reportModel, onSuggestPlace: { openReportEntry() })
+                        AboutPrivacyView(sources: model.sources, reportModel: reportModel, showsReports: reportsEnabled,
+                                         onSuggestPlace: { openReportEntry() })
                             // Not a `path` push, so the detent follows here: a full page needs the full sheet.
                             .onAppear { sheetDetent = .large }
                     } label: {
@@ -224,6 +229,7 @@ struct ContentView: View {
                         nearbySources: selection.nearbySources,
                         reportAvailability: reportModel.availability,
                         hasSavedReport: reportModel.draft != nil,
+                        showsReporting: reportsEnabled,
                         distanceFromDestination: selection.area.isDestination,
                         cacheNotice: detailCacheNotice(for: selection.area),
                         onReport: { type in
@@ -332,7 +338,7 @@ struct ContentView: View {
         model.setFilters(filters)
         PhoneWatchSync.shared.publish(preferences: WatchPreferenceStore.load())
         model.start()
-        Task { await reportModel.refreshAvailability() }
+        if reportsEnabled { Task { await reportModel.refreshAvailability() } }
     }
 
     /// What the report pin picker may offer as "Use my current location": only a fresh fix, and only on request.
@@ -415,11 +421,11 @@ struct ContentView: View {
     /// ToolbarItem would collapse to its icon. Not while searching (the keyboard and suggestions own the bottom) and
     /// not when the empty state already shows its own report button.
     private var showsSheetReportBar: Bool {
-        sheetDetent == .large && !searchPresented && !searchFocused && !isShowingSearchResults && !emptyStateOffersReport
+        reportsEnabled && sheetDetent == .large && !searchPresented && !searchFocused && !isShowingSearchResults && !emptyStateOffersReport
     }
 
     private var emptyStateOffersReport: Bool {
-        guard model.dataState == .refreshed, model.results.isEmpty, !model.hasUnfilteredResults,
+        guard reportsEnabled, model.dataState == .refreshed, model.results.isEmpty, !model.hasUnfilteredResults,
               case .available = reportModel.availability else { return false }
         return reportModel.canStartReport || reportModel.hasPendingPhotoFollowUp
     }

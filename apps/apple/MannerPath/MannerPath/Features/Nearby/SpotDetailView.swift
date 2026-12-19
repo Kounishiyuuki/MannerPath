@@ -9,6 +9,8 @@ struct SpotDetailView: View {
     let nearbySources: [SpotSource]
     let reportAvailability: ReportAvailability
     let hasSavedReport: Bool
+    /// False in builds without the report capability (ReportFeature): no on-site check or correction section.
+    var showsReporting = true
     var distanceFromDestination = false
     /// The saved-data state of the area this place was opened from (cache only, refresh failed), or nil. It is about the
     /// local copy, never about when the place was confirmed.
@@ -97,7 +99,7 @@ struct SpotDetailView: View {
 
             // Evidence and freshness lead the screen above; this section only offers the on-site check, when reports are
             // available (the Suggest a correction section explains every other report state).
-            if case .available = reportAvailability {
+            if showsReporting, case .available = reportAvailability {
                 Section {
                     Button {
                         onConfirmStillHere()
@@ -238,26 +240,28 @@ struct SpotDetailView: View {
                 }
             }
 
-            Section("Suggest a correction") {
-                switch reportAvailability {
-                case .available:
-                    Button(hasSavedReport ? "Continue saved report" : "Report information about this place") { onReport(.exists) }
-                    if hasSavedReport {
-                        Text("The saved report may concern another place. Review its details before submitting.")
-                            .font(.footnote).foregroundStyle(.secondary)
+            if showsReporting {
+                Section("Suggest a correction") {
+                    switch reportAvailability {
+                    case .available:
+                        Button(hasSavedReport ? "Continue saved report" : "Report information about this place") { onReport(.exists) }
+                        if hasSavedReport {
+                            Text("The saved report may concern another place. Review its details before submitting.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    case .unknown:
+                        Text("Report availability could not be checked. Try again when connected.")
+                            .foregroundStyle(.secondary)
+                    case .unavailable:
+                        Text("Reports are currently unavailable.")
+                            .foregroundStyle(.secondary)
+                    case .incompatible:
+                        Text("Update the app to submit reports.")
+                            .foregroundStyle(.secondary)
+                    case .attestationUnsupported:
+                        Text("Secure reporting isn't supported on this device.")
+                            .foregroundStyle(.secondary)
                     }
-                case .unknown:
-                    Text("Report availability could not be checked. Try again when connected.")
-                        .foregroundStyle(.secondary)
-                case .unavailable:
-                    Text("Reports are currently unavailable.")
-                        .foregroundStyle(.secondary)
-                case .incompatible:
-                    Text("Update the app to submit reports.")
-                        .foregroundStyle(.secondary)
-                case .attestationUnsupported:
-                    Text("Secure reporting isn't supported on this device.")
-                        .foregroundStyle(.secondary)
                 }
             }
         }

@@ -395,11 +395,15 @@ def inspect(path, unsigned, wrapper_release=False, distribution=False):
         fail("iPhone app: MannerPathAPIBaseURL must match the production Release origin")
     if infos["iPhone app"].get("MannerPathPublicSiteURL") != PUBLIC_SITE:
         fail("iPhone app: MannerPathPublicSiteURL must match the production public site")
+    # v1.0 is browse-first (ADR-0022): the report capability ships off until its activation gate changes this check.
+    if infos["iPhone app"].get("MannerPathReportsEnabled") in ("YES", True):
+        fail("iPhone app: MannerPathReportsEnabled must be off in the v1.0 Release build")
     version = infos["iPhone app"].get("CFBundleVersion")
     if not version:
         fail("iPhone app: CFBundleVersion missing; App Attest server allowlisting needs it")
     print(f"MannerPathAPIBaseURL: {origin}")
     print(f"MannerPathPublicSiteURL: {PUBLIC_SITE}")
+    print("Reports capability: off")
     print(f"CFBundleVersion for App Attest server: {version}")
     print(f"App Attest declared entitlement: {environment} ({'source file only' if unsigned else 'signed artifact'}; TestFlight uses production)")
     print("Embedding: iPhone widget, Watch app, Watch widget present; Watch companion is the iPhone app")

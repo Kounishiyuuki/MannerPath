@@ -3,6 +3,8 @@ import SwiftUI
 struct AboutPrivacyView: View {
     let sources: [SpotSource]
     let reportModel: ReportModel
+    /// False in builds without the report capability (ReportFeature): the Reports section is left out.
+    var showsReports = true
     /// Starts the same entry as the map and search buttons; offered only while new-place proposals are accepted.
     var onSuggestPlace: (() -> Void)? = nil
 
@@ -77,20 +79,22 @@ struct AboutPrivacyView: View {
             }
             #endif
 
-            Section("Reports") {
-                ForEach(AboutPrivacyCopy.reportParagraphs(for: reportModel.availability), id: \.self) { paragraph in
-                    Text(verbatim: paragraph)
-                }
-                if let onSuggestPlace, reportModel.acceptsNewSpotProposals {
-                    Button(action: onSuggestPlace) {
-                        Label("Suggest a missing place", systemImage: "plus.circle")
+            if showsReports {
+                Section("Reports") {
+                    ForEach(AboutPrivacyCopy.reportParagraphs(for: reportModel.availability), id: \.self) { paragraph in
+                        Text(verbatim: paragraph)
                     }
-                    .accessibilityHint(Text(verbatim: ReportEntryCopy.reviewNote))
-                    .accessibilityIdentifier("aboutSuggestPlaceButton")
+                    if let onSuggestPlace, reportModel.acceptsNewSpotProposals {
+                        Button(action: onSuggestPlace) {
+                            Label("Suggest a missing place", systemImage: "plus.circle")
+                        }
+                        .accessibilityHint(Text(verbatim: ReportEntryCopy.reviewNote))
+                        .accessibilityIdentifier("aboutSuggestPlaceButton")
+                    }
+                    Text("Browsing does not register this device for reports. Secure registration is attempted only when you submit a report, if required.")
+                    Text("Photo uploads are unavailable in this version.")
+                    Text("Any saved report draft remains on this device. You can review or discard it even when reporting is unavailable.")
                 }
-                Text("Browsing does not register this device for reports. Secure registration is attempted only when you submit a report, if required.")
-                Text("Photo uploads are unavailable in this version.")
-                Text("Any saved report draft remains on this device. You can review or discard it even when reporting is unavailable.")
             }
 
             Section("Data quality") {

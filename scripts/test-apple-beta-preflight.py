@@ -111,6 +111,8 @@ class PreflightTests(unittest.TestCase):
         for key, value, message in (("UIDeviceFamily", [1, 2], "iPhone-only"),
                                     ("MannerPathAPIBaseURL", "https://example.invalid", "production Release origin"),
                                     ("MannerPathPublicSiteURL", "https://example.invalid/", "production public site"),
+                                    ("MannerPathReportsEnabled", "YES", "must be off"),
+                                    ("MannerPathReportsEnabled", True, "must be off"),
                                     ("CFBundleShortVersionString", "", "version/build missing")):
             info_path = self.app / "Info.plist"
             original = plistlib.loads(info_path.read_bytes())
