@@ -53,11 +53,10 @@ Status legend:
 
 ### 0.2 App Privacy 回答案
 
-**現v1.0**：[写真なし申請候補](release/submission-v1/text-reports/app-privacy-candidate.json)。
-本文・確定pin・App Attest由来IDはCollected/Linked/Not Tracking/App Functionality案。
-Photosの非申告はアプリ無収集に加えてsupport添付/provider保持の確認後のみ。ログ/粗位置/診断の未確認は残る。
-
-**以下は2026-10-15のreports-off履歴。現v1.0へそのまま転記しない。**
+**現v1.0（2026-12-20、ADR-0022 閲覧中心）**：Releaseは申請機能をビルド設定でOFF（`MannerPathReportsEnabled`未設定）。
+申請の送信・App Attest・installId生成・申請用の`/v1/config`取得は行わない（`ReportFeatureTests`、Release成果物チェック）。
+そのため**下の2026-10-15 reports-off案が現v1.0の回答候補**。運営者未承認。ログ/粗位置/診断の未確認は残る。
+[写真なし申請候補](release/submission-v1/text-reports/app-privacy-candidate.json)は申請機能の有効化時に使う。
 
 **メンテナー未承認の推奨案。ASC 入力は承認後。** [submission §2.2](APP_STORE_SUBMISSION.md) の「7 項目すべて申告」案を置き換える。
 Apple 定義（[App privacy details](https://developer.apple.com/app-store/app-privacy-details/)、2026-10-15 取得）：
@@ -234,9 +233,7 @@ MannerPathは、喫煙が認められている場所の位置や利用条件を�
 
 掲載情報だけで、その時点の喫煙可否を保証するものではありません。現地の掲示、施設のルール、自治体の規則を優先してください。日本では20歳未満の方は喫煙できません。法令上喫煙が認められている方を対象としています。
 
-アカウント登録は不要です。閲覧時の現在地は近くの場所の順位や距離・方向の計算に使用します。新規申請で現在地を使う場合も、地図上の位置を自分で確認・確定してから送信します。オフラインでの徒歩経路案内には対応していません。
-
-地図にない喫煙場所を知っている場合は、地図で位置を指定し、種類や利用条件、分かる範囲の説明を入力して申請できます。分からない項目は不明として申請できます。v1.0では写真の添付・送信は提供しません。店舗の存在や灰皿だけで喫煙が許可されているとは判断せず、現地の掲示や利用条件を確認してください。申請は運営者が公式情報源や現地確認などの独立した根拠で確認・審査し、承認された情報が掲載手続きを経て反映されます。送信しても自動では掲載されず、掲載を保証するものではありません。一時的な通信障害では同じ申請の自動再送を試み、受付を確認できなかった場合も入力内容を残して再試行できます。
+アカウント登録は不要です。閲覧時の現在地は端末内で近くの場所の順位や距離・方向の計算に使用し、サーバーへは送信しません。オフラインでの徒歩経路案内には対応していません。
 ```
 
 Each bullet matches behavior verified on the simulator in #176 (list/map, detail evidence and approximate
@@ -268,28 +265,20 @@ itself imposes a minimum use age above the calculated rating is a **MAINTAINER**
 
 ## 5. App Review notes and reviewer steps
 
-Current text-only candidate; owner approval and final RC rehearsal required. No actual runtime verification here.
-[Full notes](release/submission-v1/text-reports/review-notes.txt) / [device procedures and implementation gaps](release/submission-v1/text-reports/README.md).
+v1.0 browse-first (ADR-0022): the report capability is compiled off in Release. Owner approval and final RC rehearsal required.
 
 ```text
 MannerPath is a navigation and local-rule compliance utility for adults legally permitted to smoke. It does not sell or advertise tobacco, reward consumption or guarantee permission to smoke. Follow posted signs and local rules. No account, payment or sign-in is required.
 
-Coverage is partial: parts of Tokyo (Taito, Minato, Koto and Musashino), Osaka City and Kyoto City. Other areas show an honest empty state. Access uncertainty, source, freshness and approximate positions are shown. From outside coverage, search for “浅草駅 東京” and select the Tokyo destination. This changes the browsing area, not your current location. Distant destinations do not offer a walking detour.
+Coverage is partial: parts of Tokyo (Taito, Minato, Koto and Musashino), Osaka City and Kyoto City. Other areas show an honest empty state. Access uncertainty, source, freshness and approximate positions are shown. From outside coverage, search for "浅草駅 東京" and select the Tokyo destination. This changes the browsing area, not your current location. Distant destinations do not offer a walking detour.
 
-Version 1.0 accepts new-place proposals without photos. There is no photo attachment, upload or photo retry feature. Confirm a map pin, check duplicates, enter type/conditions and any explanation, read the terms, consent and send. Unknown values are allowed. A store or ashtray alone does not establish smoking permission. A received proposal is pending review. Approval requires an operator-recorded independent check, such as an official source or a site visit. Sending does not automatically publish a place or guarantee listing. Rights, location and quality checks still apply.
-
-Browsing uses When In Use location for ranking, distance and bearing. Browsing requests contain geographic tile IDs, not raw GPS. Reports include the pin explicitly chosen and confirmed by the user; it may equal their current location. Submission uses Apple App Attest on a supported physical iPhone. Report text, pin and device-derived identifiers are collected and associated for review and abuse prevention. No account does not mean anonymous reports. Personal report fields are scheduled for minimization after 90 days; recovery history, authentication registration and minimal audit records are separate. See the privacy policy for approved retention and provider handling.
-
-For v3 submissions, transient network/5xx failures may be retried automatically at most twice, using the same payload and idempotency key with a fresh App Attest challenge. No receipt is shown as accepted without a valid response. Refusals and rate limits are not automatically retried. After retries are exhausted or cancelled, input remains for manual retry. Restart recovery does not promise automatic background sending.
+This version is read-only: there is no account, report, submission or photo feature. Browsing uses When In Use location on the device for ranking, distance and bearing. Requests to our server contain geographic tile IDs, not raw GPS.
 
 Reviewer steps:
 1. Fresh install, confirm the eligibility notice. Allow When In Use when explicitly requesting location, or deny and use destination search.
-2. Search “浅草駅 東京”, inspect map/list, select a place, open details/source/license, and use directions to open Apple Maps. Try destination clear and filters/clear.
+2. Search "浅草駅 東京", inspect map/list, select a place, open details/source/license, and use directions to open Apple Maps. Try destination clear and filters/clear.
 3. Open Data & Privacy and support/contact links. Load data, disconnect and inspect cached information; offline walking routes are not provided.
-4. On a physical iPhone, propose a real unlisted smoking location. Confirm the pin, check duplicates, enter details, read approved terms, consent and send once. No photo step is present. Save the report ID/pending-review state. Do not create dummy production reports. If suitable evidence is unavailable, use the operator-provided recording of this signed build's authorized flow. Simulator/mock success does not prove App Attest acceptance.
-5. Watch shows nearby data received from iPhone, freshness and cached offline states. Destination-search results are not synchronized to Watch. Populated Watch/widget scenes require real nearby data in a covered area. Widgets update on the system's schedule.
-
-Reinstalling does not delete server submissions or prove ownership of old reports. A report ID alone does not guarantee deletion or restoration. Contact support. No in-app deletion feature is claimed.
+4. Watch shows nearby data received from iPhone with distance, direction and details. Destination-search results are not synchronized to Watch. Populated Watch/widget scenes require real nearby data in a covered area. Widgets update on the system's schedule.
 
 Privacy: https://kounishiyuuki.github.io/MannerPath/privacy/
 Support: https://kounishiyuuki.github.io/MannerPath/support/

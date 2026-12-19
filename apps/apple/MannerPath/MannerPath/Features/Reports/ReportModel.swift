@@ -692,14 +692,15 @@ private nonisolated struct UnconfiguredReportClient: ReportConfigFetching, Repor
 
 @MainActor
 enum ReportComposition {
-    static func makeModel() -> ReportModel {
+    static func makeModel(enabled: Bool = ReportFeature.isEnabled) -> ReportModel {
         #if DEBUG
         if let scenario = UserDefaults.standard.string(forKey: "uiTestPhotoReport") {
             return UITestPhotoReportStack.makeModel(scenario: scenario)
         }
         #endif
         let client: any ReportConfigFetching & ReportSubmitting
-        if let baseURL = NearbyComposition.apiBaseURL {
+        // Off: no API client, so no availability fetch, App Attest authorizer or photo uploader can exist.
+        if enabled, let baseURL = NearbyComposition.apiBaseURL {
             client = ReportAPIClient(baseURL: baseURL)
         } else {
             client = UnconfiguredReportClient()
