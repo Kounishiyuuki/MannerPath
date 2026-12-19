@@ -68,6 +68,24 @@ the framework console logger. No HTTP request middleware logs URL, tile ID, GPS,
 attestation payload or report body. Scheduled source metadata logs remain separate. Historical,
 platform or provider logs are not proved absent by a source-level guard.
 
+## 2026-12-13 consolidation (ADR-0022)
+
+No control, fix or regression test above is removed. Browse-first v1.0 changes only *which release evidence* is needed:
+
+| Kept as Required for v1.0 | Evidence |
+| --- | --- |
+| `make security-validate` (secrets, history, vars allowlist), `api-validate`, `apple-validate`, `contract` | Command output on the release commit |
+| Signed archive: `apple-beta-preflight.sh <signed-archive>` incl. artifact secret scan `suspects=0` | One run on the submitted build (shared with Gate G14) |
+| Auth/write fail-closed in production | Gate G16 day-of check (`reports.available: false`, report/App Attest `503`) |
+| `npm audit --omit=dev` 0 shipped vulnerabilities | Re-run before release |
+| Provider log fields/retention and privacy sign-off | Folded into Gate G2 single sign-off; stays UNKNOWN until checked |
+
+| Moved out of v1.0 (report activation gate) | Reason |
+| --- | --- |
+| Report edge rate limit, atomic budgets, App Attest production entitlement, real-device register/assert | Only meaningful when intake is enabled; reports are unavailable in v1.0 |
+
+Duplicate checklists of the same commands in `RELEASE_CHECKLIST.md` and the Apple gate refer here instead of repeating.
+
 ## Accepted P2 and release evidence still required
 
 | Item | Why not a read-only source blocker / follow-up |

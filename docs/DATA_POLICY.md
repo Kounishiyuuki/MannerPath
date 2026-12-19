@@ -175,3 +175,18 @@ Nationwide expansion follows the same publication invariant as the first municip
 - user reports do not publish directly.
 
 The nationwide architecture and quantitative release gate are defined in `docs/NATIONWIDE_DATA_STRATEGY.md`.
+
+## Batched source approval (ADR-0022, 2026-12-13)
+
+The 2026-10-24 freeze on data additions is lifted. Rights are still reviewed **per source**; approval is batched:
+
+1. For each candidate source, one row records publisher, original terms/licence, attribution text, scope, update
+   behaviour and the evidence type (official listing, factReference, operator page). Any unclear reuse right keeps
+   that source out of the batch — uncertainty about *place facts* is shown, uncertainty about *rights* is not published.
+2. The maintainer approves the batch once (one record listing every source row), not each source or spot separately.
+3. Ingestion then runs the existing automated validation and publication gate (ADR-0006) without new manual steps.
+
+Restaurants, hotels, commercial facilities, stations and similar hosts are actively in scope **when a reviewed source
+states a smoking place/ashtray there**; the host's existence is never evidence (see Convenience-store ashtrays).
+Unknown usage conditions, opening hours, tobacco types or exact position are published as unknown/approximate
+(ADR-0012, ADR-0017) — never inferred and never a reason on their own to drop an evidenced place.

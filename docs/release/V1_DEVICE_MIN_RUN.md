@@ -10,6 +10,10 @@ the run twice, do it once on the distribution-signed 1.0 (8) (TestFlight interna
 
 Record each row as observed; leave a row blank if it was not seen. No production writes in sessions A and B.
 
+**2026-12-13 (ADR-0022):** for browse-first v1.0 only the rows named in Gate G15/G17 are required; the remaining
+rows are deferred with reasons in Gate §3. Session C belongs to the report activation gate. Running the full sessions is
+still welcome; a row not observed stays blank, never PASS.
+
 ## Session A — iPhone, anywhere outside Tokyo (≈ 40 min)
 
 Start: delete the app. Location not yet granted. Japanese device.
