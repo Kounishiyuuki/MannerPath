@@ -1,0 +1,16 @@
+{
+  "https://www.kanazawa21.jp/data_list.php?g=35&d=1": {
+    "fetchedAt": "2026-12-20T10:12:21Z",
+    "httpStatus": 200,
+    "contentType": "text/html",
+    "bytes": 26095,
+    "sha256": "b5b58bd57b19633382781dd7f13d6c9d95081bc2c5e1c7bfb1150ab1f781824f"
+  },
+  "https://www.kanazawa21.jp/data_list.php?g=7&d=1": {
+    "fetchedAt": "2026-12-20T10:13:00Z",
+    "httpStatus": 200,
+    "contentType": "text/html",
+    "bytes": 50388,
+    "sha256": "d4fbb9b4bd69b0d63400281928a270469a51555afbc0254542acb7d973faa735"
+  }
+}

@@ -8720,6 +8720,42 @@
       "reviewedSourceIds": [
         "smile-hotel-kanazawa-nishiguchi-smoking-places"
       ]
+    },
+    {
+      "id": "operator-kanazawa21-museum",
+      "name": "金沢21世紀美術館",
+      "prefecture": "石川県",
+      "publisher": "金沢21世紀美術館（公益財団法人金沢芸術創造財団）",
+      "kind": "operator",
+      "roles": [
+        "facilityOperator"
+      ],
+      "urls": [
+        "https://www.kanazawa21.jp/",
+        "https://www.kanazawa21.jp/data_list.php?g=35&d=1"
+      ],
+      "homepageUrl": "https://www.kanazawa21.jp/",
+      "catalogs": [],
+      "rawResources": [],
+      "priorResearch": [
+        {
+          "reference": "services/data-pipeline/fixtures/kanazawa21-museum-smoking-places/PROVENANCE.md",
+          "status": "implemented",
+          "sourceId": "kanazawa21-museum-smoking-places",
+          "blockerCodes": [],
+          "rawUrls": [
+            "https://www.kanazawa21.jp/data_list.php?g=35&d=1"
+          ],
+          "sha256": "5e51ca34698d860c8a3ab0d4a6fb8a100b43f45f73fc88b36b828f828c6064f2",
+          "reviewedHashScope": "reviewedPageFactSheetBytesNotPageHtml",
+          "fetchedAt": "2026-12-20T10:12:21Z"
+        }
+      ],
+      "seedStatus": "implemented",
+      "blockerCodes": [],
+      "reviewedSourceIds": [
+        "kanazawa21-museum-smoking-places"
+      ]
     }
   ]
 }

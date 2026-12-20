@@ -1649,6 +1649,19 @@
       "sha256": "0f3e4ab9eac6ac41dca97482a7c01a768addcaa2dd4269926d58a9cd2f8d0b0d",
       "reviewedHashScope": "reviewedPageFactSheetBytesNotPageHtml",
       "fetchedAt": "2026-11-08T11:20:13Z"
+    },
+    {
+      "targetId": "operator-kanazawa21-museum",
+      "reference": "services/data-pipeline/fixtures/kanazawa21-museum-smoking-places/PROVENANCE.md",
+      "status": "implemented",
+      "sourceId": "kanazawa21-museum-smoking-places",
+      "blockerCodes": [],
+      "rawUrls": [
+        "https://www.kanazawa21.jp/data_list.php?g=35&d=1"
+      ],
+      "sha256": "5e51ca34698d860c8a3ab0d4a6fb8a100b43f45f73fc88b36b828f828c6064f2",
+      "reviewedHashScope": "reviewedPageFactSheetBytesNotPageHtml",
+      "fetchedAt": "2026-12-20T10:12:21Z"
     }
   ],
   "researchReferences": [
