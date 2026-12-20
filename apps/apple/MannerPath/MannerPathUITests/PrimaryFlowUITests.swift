@@ -14,7 +14,9 @@ final class N_PrimaryFlowUITests: MannerPathUITestCase {
         XCTAssertTrue(["この場所へ案内", "この付近へ案内"].contains(directions.label), directions.label, file: file, line: line)
         XCTAssertGreaterThanOrEqual(directions.frame.height, 44, file: file, line: line)
         directions.tap()
-        XCTAssertTrue(maps.wait(for: .runningForeground, timeout: 20), "Apple Maps did not open", file: file, line: line)
+        // 60 s: on a newly created simulator Apple Maps' first launch stayed black for over 20 s after the hand-off
+        // (2026-12-20 recording shows the "◀ MannerPath" back link, so the app did open it).
+        XCTAssertTrue(maps.wait(for: .runningForeground, timeout: 60), "Apple Maps did not open", file: file, line: line)
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), file: file, line: line)
     }
@@ -97,9 +99,11 @@ final class N_PrimaryFlowUITests: MannerPathUITestCase {
         chooseDestination("上野")
         let clear = app.buttons["clearDestination"]
         XCTAssertTrue(clear.waitForExistence(timeout: 10))
-        // Named and clearable above the list, without scrolling to its end.
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: clear)
-        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 10), .completed, "Clear is not reachable without scrolling")
+        // Named and clearable above the list, without scrolling to its end: fully inside the window. XCTest's
+        // `isHittable` stays false at AX5 here although the button is visible and a tap at its centre clears the
+        // destination (2026-12-20, iOS 27 simulator), so the outcome of that tap below is the check, not the flag.
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(clear.frame), "Clear at \(clear.frame) is off screen")
+        print("DIAG clearDestination hittable=\(clear.isHittable) frame=\(clear.frame)")
         XCTAssertGreaterThanOrEqual(clear.frame.height, 44)
         let bar = app.descendants(matching: .any)["destinationBar"]
         XCTAssertTrue(bar.staticTexts["目的地: 上野駅"].exists)
@@ -107,7 +111,8 @@ final class N_PrimaryFlowUITests: MannerPathUITestCase {
         // The bar sits over the list: at AX5 it once stacked and wrapped down to y=757 of 852, leaving the medium
         // sheet's list a 95 pt band that the destination rows could not be scrolled into.
         XCTAssertGreaterThanOrEqual(app.windows.firstMatch.frame.maxY - clear.frame.maxY, 140, "Clear at \(clear.frame)")
-        clear.tap()
+        // A finger on the visible button, not an XCTest scroll-to-visible.
+        clear.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         // The outcome: no destination, and the list is about the device location again.
         XCTAssertTrue(clear.waitForNonExistence(timeout: 10))
         XCTAssertFalse(app.buttons["refreshDestination"].exists)
