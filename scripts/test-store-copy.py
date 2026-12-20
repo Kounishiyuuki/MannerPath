@@ -243,15 +243,26 @@ class StoreCopyTests(unittest.TestCase):
         bad["submissionReady"] = True
         self.assertTrue(validator.problems(bad, manifest))
 
-    def test_current_text_only_material_matches_entry_and_omits_photo_workflow(self):
+    def test_entry_matches_browse_first_release(self):
+        # ADR-0022: v1.0 Release compiles the report capability off, so the entry must not offer it.
+        entry = ENTRY.read_text()
+        desc = description(entry)
+        self.assertEqual(copy_problems(entry), [])
+        for offered in ("申請", "写真", "送信して", "自動再送"):
+            self.assertNotIn(offered, desc)
+        notes = entry.split("## 5. App Review notes and reviewer steps", 1)[1].split("```text\n", 1)[1].split("\n```", 1)[0]
+        self.assertLessEqual(len(notes), 4000)
+        self.assertIn("This version is read-only: there is no account, report, submission or photo feature.", notes)
+        self.assertNotIn("App Attest", notes)
+
+    def test_text_only_material_is_kept_for_report_activation_and_omits_photo_workflow(self):
+        # Not the v1.0 entry any more (ADR-0022): the report activation gate reuses this packet.
         root = DOCS / "release/submission-v1/text-reports"
         entry = ENTRY.read_text()
         desc = (root / "description-ja.txt").read_text().strip()
         notes = (root / "review-notes.txt").read_text().strip()
-        self.assertEqual(description(entry), desc)
-        self.assertEqual(copy_problems(entry), [])
+        self.assertEqual(copy_problems(entry.replace(description(entry), desc)), [])
         self.assertLessEqual(len(notes), 4000)
-        self.assertIn(notes, entry)
         self.assertIn("v1.0では写真の添付・送信は提供しません", desc)
         self.assertIn("自動では掲載されず", desc)
         self.assertNotIn("写真を1〜3枚", desc)
