@@ -243,12 +243,16 @@ struct ContentView: View {
             }
             // ADR-0013: confirmations are sent from iPhone, where App Attest, the report terms and the review notice
             // live. The Watch only says where to do it; it has no report form and sends nothing.
+            // v1.0 Release compiles iPhone reports off (ReportFeature), so pointing there would send people to
+            // a feature that does not exist; Debug keeps the hint alongside the Debug-only iPhone report flow.
+            #if DEBUG
             Section("On-site check") {
                 Text(result.spot.existenceTier == "communityReported"
                      ? "Reported by one user and waiting for confirmation. If it is here, confirm it on iPhone."
                      : "To confirm it is still here or report a change, open this place on iPhone.")
                     .font(.footnote)
             }
+            #endif
             Section("Source") {
                 if !(model.snapshot?.sources(for: result.spot).isEmpty ?? true) {
                     Text("MannerPath processing").font(.headline)
