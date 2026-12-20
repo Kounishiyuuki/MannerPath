@@ -29,7 +29,7 @@ const RELEASE_ID = "abr-kanazawa-nonoichi-2026-10-26:sha256:7be5d250d29e1fb3befc
 interface Case { slug: string; adapter: SourceAdapter; release: ReleaseMetadata; hash: string; name: string; area: string; address: string; point: [number, number] }
 const CASES: Case[] = [
   { slug: "manten-kanazawa-ekimae", adapter: MANTEN_KANAZAWA_EKIMAE_ADAPTER, release: MANTEN_KANAZAWA_EKIMAE_FIXTURE_RELEASE, hash: MANTEN_KANAZAWA_EKIMAE_FIXTURE_SHA256,
-    name: "金沢マンテンホテル駅前 喫煙室（1F・4F・7F）", area: "金沢マンテンホテル駅前", address: "石川県金沢市北安江1-6-1", point: [36.581441767, 136.649589106] },
+    name: "金沢マンテンホテル駅前 喫煙室（1F）", area: "金沢マンテンホテル駅前", address: "石川県金沢市北安江1-6-1", point: [36.581441767, 136.649589106] },
   { slug: "hotel-sanraku-kanazawa", adapter: HOTEL_SANRAKU_KANAZAWA_ADAPTER, release: HOTEL_SANRAKU_KANAZAWA_FIXTURE_RELEASE, hash: HOTEL_SANRAKU_KANAZAWA_FIXTURE_SHA256,
     name: "金沢白鳥路 ホテル山楽 喫煙スペース（エントランス付近屋外・地下駐車場）", area: "金沢白鳥路 ホテル山楽", address: "石川県金沢市丸の内6-3", point: [36.568208225, 136.662038903] },
   { slug: "route-inn-kanazawa-ekimae", adapter: ROUTE_INN_KANAZAWA_EKIMAE_ADAPTER, release: ROUTE_INN_KANAZAWA_EKIMAE_FIXTURE_RELEASE, hash: ROUTE_INN_KANAZAWA_EKIMAE_FIXTURE_SHA256,

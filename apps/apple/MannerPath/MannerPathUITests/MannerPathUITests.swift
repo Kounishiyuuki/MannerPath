@@ -771,7 +771,7 @@ final class C_OfflineWithCacheUITests: MannerPathUITestCase {
         launch()
         waitForResults()
         XCTAssertTrue(textContaining("読み込み、または更新できませんでした").waitForExistence(timeout: 30))
-        XCTAssertFalse(text("近くの場所の情報を読み込めませんでした").exists)
+        XCTAssertFalse(text("近くの場所を読み込めません").exists)
         assertFullScreenMap()
         screenshot("11-offline-cached")
     }
@@ -780,7 +780,7 @@ final class C_OfflineWithCacheUITests: MannerPathUITestCase {
 final class D_CleanOfflineUITests: MannerPathUITestCase {
     func testNoCacheAndNoBackendIsDistinctFromNoPublishedPlaces() {
         launch()
-        XCTAssertTrue(text("近くの場所の情報を読み込めませんでした").waitForExistence(timeout: 30))
+        XCTAssertTrue(text("近くの場所を読み込めません").waitForExistence(timeout: 30))
         XCTAssertEqual(resultRows.count, 0)
         XCTAssertFalse(text("この周辺に掲載中の場所はありません").exists)
         XCTAssertFalse(textContaining("利用可能な保存済みの結果を表示します").exists,

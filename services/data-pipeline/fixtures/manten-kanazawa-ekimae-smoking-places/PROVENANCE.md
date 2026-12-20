@@ -27,6 +27,6 @@ Engineering `factReference` classification under ADR-0018 D-R, **not legal clear
 
 ## Pinned release and deployment boundary
 
-CSV SHA-256 `65f0151bf8b26fc2938d35ea849137560bf6f904dfae115e11fd05ff9f67019a`, one record. Only this pinned reviewed release is approved; a changed page needs review. Cross-release validation false, completeness partial.
+CSV SHA-256 `cc18762530e5edb60bbb62871647fccf8cca5177612854420d39fe3961d8cf46`, one record. 2026-12-20: narrowed to the 1F room only (4F/7F are guest-room floors, guests only per the FAQ); the earlier `65f0151b…` sheet listed all three floors. Only this pinned reviewed release is approved; a changed page needs review. Cross-release validation false, completeness partial.
 
 **Registered** through the shared reviewed-facility adapter (#409) like KKR: `SOURCE_ADAPTERS`, reviewed fixtures, onboarding pins, `docs/SOURCES.md`, discovery manifest, and repository-only source health (smoking/address scope and rights-page scopes with reviewed fingerprints; review due 2027-02-08). `test/kanazawa-hotel-facility-sources.test.ts` covers ingest → anchor → tile/detail. Production inventory is not expanded; no production database, tile, Worker or configuration change.

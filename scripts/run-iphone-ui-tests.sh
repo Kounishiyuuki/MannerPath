@@ -112,12 +112,14 @@ fresh_install() {
 
 run_phase() {
   local phase=$1; shift
+  # MP_UI_PHASES="primary-flows visual-audit" reruns only those phases after a failure has been isolated.
+  if [ -n "${MP_UI_PHASES:-}" ] && [[ " $MP_UI_PHASES " != *" $phase "* ]]; then echo "==> UI tests: $phase (skipped)"; return 0; fi
   echo "==> UI tests: $phase"
   # Re-apply the fixed location: a long-booted simulator can stop delivering it.
   xcrun simctl location "$sim" set 35.7118,139.7775
   TEST_RUNNER_MP_PHASE="$phase" bounded 1800 "UI phase $phase" xcodebuild test-without-building \
     -project "$project" -scheme MannerPathUITests \
-    -destination "id=$sim" -derivedDataPath "$derived" \
+    -destination "id=$sim" -derivedDataPath "${phase_derived:-$derived}" \
     -resultBundlePath "$results/$phase.xcresult" \
     -parallel-testing-enabled NO \
     -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
@@ -139,6 +141,17 @@ run_phase photo-report -only-testing:MannerPathUITests/I_PhotoReportFlowUITests
 run_phase report-submission -only-testing:MannerPathUITests/J_ReportSubmissionUXUITests
 run_phase destination-search -only-testing:MannerPathUITests/DestinationSearchUITests
 run_phase primary-flows -only-testing:MannerPathUITests/N_PrimaryFlowUITests
+
+# v1.0 Release layout: the same app built with reports compiled off (ReportFeature), against the same Worker.
+if [ -z "${MP_UI_PHASES:-}" ] || [[ " $MP_UI_PHASES " == *" reports-off "* ]]; then
+  bounded 1200 "build-for-testing (reports off)" xcodebuild build-for-testing -quiet \
+    -project "$project" -scheme MannerPathUITests \
+    -destination "id=$sim" -derivedDataPath "$derived-reports-off" \
+    MANNERPATH_API_BASE_URL="$ui_origin" MANNERPATH_REPORTS_ENABLED=NO || failed_phases+=("reports-off-build")
+  phase_derived="$derived-reports-off" run_phase reports-off -only-testing:MannerPathUITests/K_ReportsOffUITests
+  xcrun simctl uninstall "$sim" "$bundle_id" 2>/dev/null || true
+  xcrun simctl install "$sim" "$app_path"
+fi
 
 xcrun simctl ui "$sim" appearance dark
 run_phase dark \

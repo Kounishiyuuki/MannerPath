@@ -961,7 +961,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "近くの場所の情報を読み込めませんでした"
+            "value": "近くの場所を読み込めません"
           }
         }
       }
