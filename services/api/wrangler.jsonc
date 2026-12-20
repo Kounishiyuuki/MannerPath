@@ -90,8 +90,8 @@
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "mannerpath-production",
-          "database_id": "ffbaea1e-b57e-4064-abeb-a0c53f459662",
+          "database_name": "mannerpath-production-green-20261220",
+          "database_id": "9908396f-5c6f-4872-b0bf-03e03f405aad",
           "migrations_dir": "migrations"
         },
         {
