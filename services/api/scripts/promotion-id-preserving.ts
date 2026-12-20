@@ -91,7 +91,8 @@ function refuse(message: string): never { throw new Error(`id-preserving promoti
 function schemaOf(db: DatabaseSync): string[] {
   return (db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type, name").all() as Record<string, string>[])
     .filter(r => !IGNORED_TABLE.test(r.tbl_name))
-    .map(r => `${r.type}\t${r.name}\t${r.sql.replace(/\s+/g, " ").trim()}`);
+    // `wrangler d1 export` drops `--` comments from stored DDL; comments carry no schema, so neither side keeps them.
+    .map(r => `${r.type}\t${r.name}\t${r.sql.replace(/--[^\n]*/g, "").replace(/\s+/g, " ").replace(/\( /g, "(").replace(/ \)/g, ")").trim()}`);
 }
 
 function distanceM(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {
