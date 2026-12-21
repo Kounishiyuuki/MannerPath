@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { configBody } from '../src/config/dto.ts';
 import { tileForCoordinate, formatTileId } from '../src/geo/tile.ts';
 import { TileSpotV1 } from '../src/tiles/dto.ts';
-import { collectProductionAudit, validateTiles, run, PRODUCTION_ORIGIN } from '../scripts/release-data-audit.ts';
+import { collectProductionAudit, validateTiles, run, PRODUCTION_ORIGIN, isFactReferenceSource } from '../scripts/release-data-audit.ts';
 const tile = formatTileId(tileForCoordinate(35.713, 139.791, 14));
 const source = { id: 'synthetic-source', displayName: 'Synthetic official source', licenseName: 'Synthetic test only', licenseUrl: 'https://example.invalid/license', attributionText: 'Synthetic fixture' };
 const spot = TileSpotV1.parse({ id: 'sp_00000000000000000000000001', name: 'Synthetic smoking place', latitude: 35.713, longitude: 139.791,
@@ -81,4 +81,12 @@ test('more than 20 observed sources rejects before any detail requests', async (
   }) as typeof fetch;
   await assert.rejects(collectProductionAudit([tile], fetcher), /Source detail request budget exceeded/);
   assert.equal(detailRequests, 0);
+});
+test('a reviewed fact-reference source (no licence, page cited) passes; half-filled or uncited licences do not', () => {
+  const fact = { id: 'kanazawa-x', displayName: 'Facility', licenseName: null, licenseUrl: null, attributionText: '出典：施設公式サイト https://example.invalid/page（2026-11-08確認）。' };
+  assert.equal(isFactReferenceSource(fact), true);
+  assert.equal(isFactReferenceSource({ ...fact, attributionText: '出典：施設公式サイト' }), false);
+  assert.equal(isFactReferenceSource({ ...fact, licenseUrl: 'https://example.invalid/license' }), false);
+  assert.equal(isFactReferenceSource({ ...fact, licenseName: 'CC BY 4.0' }), false);
+  assert.equal(isFactReferenceSource(source), false);
 });
