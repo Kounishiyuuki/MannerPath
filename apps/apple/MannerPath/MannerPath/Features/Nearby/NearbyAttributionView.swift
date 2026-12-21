@@ -31,7 +31,7 @@ struct NearbyAttributionView: View {
                             Text("Attribution text unavailable in cached data")
                                 .foregroundStyle(.secondary)
                         }
-                        LabeledContent("License", value: source.licenseName ?? String(localized: "Unknown"))
+                        LabeledContent("License", value: SourceAttributionPresentation.licenseLabel(name: source.licenseName, url: source.licenseURL))
                         if let rawURL = source.licenseURL {
                             if let url = SourceAttributionPresentation.licenseURL(rawURL) {
                                 Link("Open license information", destination: url)

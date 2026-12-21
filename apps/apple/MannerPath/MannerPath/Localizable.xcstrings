@@ -1526,6 +1526,16 @@
         }
       }
     },
+    "None (published facts only)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "なし（公開情報の事実のみ参照）"
+          }
+        }
+      }
+    },
     "Live updates are unavailable.": {
       "localizations": {
         "ja": {

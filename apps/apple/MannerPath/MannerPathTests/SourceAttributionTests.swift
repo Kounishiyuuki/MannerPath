@@ -38,4 +38,11 @@ struct SourceAttributionTests {
         #expect(SourceAttributionPresentation.modificationNotice == String(localized: "MannerPath extracts and normalizes smoking-place data from the original sources. Some access conditions and opening hours may be treated conservatively; unknown conditions are not confirmation."))
         #expect(!prescribed.contains(SourceAttributionPresentation.modificationNotice))
     }
+
+    @Test func factReferenceLicenseIsDistinctFromIncompleteLicenseMetadata() {
+        #expect(SourceAttributionPresentation.licenseLabel(name: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/") == "CC BY 4.0")
+        #expect(SourceAttributionPresentation.licenseLabel(name: nil, url: nil) == String(localized: "None (published facts only)"))
+        #expect(SourceAttributionPresentation.licenseLabel(name: " ", url: "") == String(localized: "None (published facts only)"))
+        #expect(SourceAttributionPresentation.licenseLabel(name: nil, url: "https://example.org/license") == String(localized: "Unknown"))
+    }
 }

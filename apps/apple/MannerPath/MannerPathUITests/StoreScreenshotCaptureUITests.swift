@@ -29,10 +29,12 @@ final class StoreScreenshotCaptureUITests: MannerPathUITestCase {
     }
 
     func testProductionDestinationScreenshots() throws {
+        // Operator review can point the same unchanged flow at another covered area (e.g. 金沢駅).
+        let query = ProcessInfo.processInfo.environment["MP_CAPTURE_QUERY"] ?? "上野駅 東京"
         launch()
         XCTAssertTrue(destinationSearch.waitForExistence(timeout: 30))
         destinationSearch.tap()
-        destinationSearch.typeText("上野駅 東京")
+        destinationSearch.typeText(query)
         let match = app.buttons.matching(identifier: "destinationMatch").firstMatch
         XCTAssertTrue(match.waitForExistence(timeout: 45), "Real MapKit destination search must succeed")
         match.tap()
@@ -49,7 +51,7 @@ final class StoreScreenshotCaptureUITests: MannerPathUITestCase {
         sleep(1)
         try capture("03-destination-place-list")
         destinationSearch.tap()
-        destinationSearch.typeText("上野駅 東京")
+        destinationSearch.typeText(query)
         XCTAssertTrue(match.waitForExistence(timeout: 45))
         try capture("02-destination-search")
         match.tap()
