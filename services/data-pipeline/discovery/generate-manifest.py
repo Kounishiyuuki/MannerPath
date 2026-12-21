@@ -162,6 +162,10 @@ for slug,name,publisher,home in [('dormy-inn-kanazawa','天然温泉 加賀の�
   ('smile-hotel-kanazawa-nishiguchi','スマイルホテル金沢西口駅前','ホスピタリティパートナーズグループ スマイルホテル金沢西口駅前','https://smile-hotels.com/hotels/kanazawanishiguchiekimae/')]:
  h=add('operator-'+slug,name,'石川県','operator',home,['facilityOperator']); h['publisher']=publisher
  reviewed[h['id']]=slug+'-smoking-places'; PAGE_FACT_SOURCES.add(slug+'-smoking-places')
+# ADR-0018: 金沢21世紀美術館's official visitor guide (館外の広坂口付近の喫煙コーナー), through the shared reviewed-facility adapter.
+m=add('operator-kanazawa21-museum','金沢21世紀美術館','石川県','operator','https://www.kanazawa21.jp/',['facilityOperator'])
+m['publisher']='金沢21世紀美術館（公益財団法人金沢芸術創造財団）'
+reviewed[m['id']]='kanazawa21-museum-smoking-places'; PAGE_FACT_SOURCES.add('kanazawa21-museum-smoking-places')
 reviewed_resources=[]
 for t in targets:
  if t['id'] in reviewed:

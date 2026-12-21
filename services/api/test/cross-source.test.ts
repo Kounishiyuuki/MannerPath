@@ -396,9 +396,9 @@ test("19: every reviewed source's real pipeline: candidates change nothing, v3 b
   await publishTiles(db, { now: corpusNow });
   // All twenty-nine repository-reviewed sources include Sendai, eight airports, Chuo/Chiyoda/Shibuya/Toshima
   // address facility anchors and nine Kanazawa facilities; two Taito rows stay unpublished.
-  assert.equal(one(db, "SELECT count(*) n FROM spots").n, 658);
-  assert.equal(one(db, "SELECT count(*) n FROM tile_snapshot_spots").n, 656);
-  assert.equal(one(db, "SELECT count(*) n FROM tile_snapshots").n, 108);
+  assert.equal(one(db, "SELECT count(*) n FROM spots").n, 659);
+  assert.equal(one(db, "SELECT count(*) n FROM tile_snapshot_spots").n, 657);
+  assert.equal(one(db, "SELECT count(*) n FROM tile_snapshots").n, 109);
   const bundleBefore = await buildMultiSourcePromotionBundle(db);
   const before = canonical(db);
   await generateCrossSourceCandidates(db, { now: corpusNow });

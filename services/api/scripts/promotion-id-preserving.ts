@@ -48,6 +48,7 @@ import { MANTEN_KANAZAWA_EKIMAE_ADAPTER, MANTEN_KANAZAWA_EKIMAE_FIXTURE_RELEASE,
 import { ROUTE_INN_KANAZAWA_EKIMAE_ADAPTER, ROUTE_INN_KANAZAWA_EKIMAE_FIXTURE_RELEASE, ROUTE_INN_KANAZAWA_EKIMAE_SOURCE_ID } from "../src/pipeline/route-inn-kanazawa-ekimae-adapter.ts";
 import { DORMY_INN_KANAZAWA_ADAPTER, DORMY_INN_KANAZAWA_FIXTURE_RELEASE, DORMY_INN_KANAZAWA_SOURCE_ID } from "../src/pipeline/dormy-inn-kanazawa-adapter.ts";
 import { SMILE_HOTEL_KANAZAWA_NISHIGUCHI_ADAPTER, SMILE_HOTEL_KANAZAWA_NISHIGUCHI_FIXTURE_RELEASE, SMILE_HOTEL_KANAZAWA_NISHIGUCHI_SOURCE_ID } from "../src/pipeline/smile-hotel-kanazawa-nishiguchi-adapter.ts";
+import { KANAZAWA21_MUSEUM_ADAPTER, KANAZAWA21_MUSEUM_FIXTURE_RELEASE, KANAZAWA21_MUSEUM_SOURCE_ID } from "../src/pipeline/kanazawa21-museum-adapter.ts";
 
 type Release = Parameters<typeof ingestRelease>[3];
 export interface ReviewedFixture { adapter: SourceAdapter; release: Release; fixture: string }
@@ -79,6 +80,7 @@ export const ADDITIVE_SOURCES: Readonly<Record<string, ReviewedFixture>> = {
   [ROUTE_INN_KANAZAWA_EKIMAE_SOURCE_ID]: { adapter: ROUTE_INN_KANAZAWA_EKIMAE_ADAPTER, release: ROUTE_INN_KANAZAWA_EKIMAE_FIXTURE_RELEASE, fixture: `${F}route-inn-kanazawa-ekimae-smoking-places/route-inn-kanazawa-ekimae-page-facts.csv` },
   [DORMY_INN_KANAZAWA_SOURCE_ID]: { adapter: DORMY_INN_KANAZAWA_ADAPTER, release: DORMY_INN_KANAZAWA_FIXTURE_RELEASE, fixture: `${F}dormy-inn-kanazawa-smoking-places/dormy-inn-kanazawa-page-facts.csv` },
   [SMILE_HOTEL_KANAZAWA_NISHIGUCHI_SOURCE_ID]: { adapter: SMILE_HOTEL_KANAZAWA_NISHIGUCHI_ADAPTER, release: SMILE_HOTEL_KANAZAWA_NISHIGUCHI_FIXTURE_RELEASE, fixture: `${F}smile-hotel-kanazawa-nishiguchi-smoking-places/smile-hotel-kanazawa-nishiguchi-page-facts.csv` },
+  [KANAZAWA21_MUSEUM_SOURCE_ID]: { adapter: KANAZAWA21_MUSEUM_ADAPTER, release: KANAZAWA21_MUSEUM_FIXTURE_RELEASE, fixture: `${F}kanazawa21-museum-smoking-places/kanazawa21-museum-page-facts.csv` },
 };
 
 /** Bookkeeping that `wrangler d1 export` and SQLite may add; never canonical. */

@@ -183,7 +183,7 @@ test("v4 parser respects escaped quotes, Unicode, semicolons and stream boundari
   await assert.rejects(async () => { for await (const _ of sqlStatements(path)) { /* consume stream */ } }, /capacity policy/);
 });
 
-test("v4 bootstraps all twenty-nine reviewed sources including Sendai, eight airports, municipal address anchors and nine Kanazawa facilities and deterministically re-exports", async t => {
+test("v4 bootstraps all thirty reviewed sources including Sendai, eight airports, municipal address anchors and ten Kanazawa facilities and deterministically re-exports", async t => {
   const root = await mkdtemp(join(tmpdir(), "promotion-v4-reviewed-sources-"));
   const source = new SqliteD1(), target = migratedSqlite();
   t.after(async () => { source.raw.close(); target.close(); await rm(root, { recursive: true, force: true }); });
@@ -192,13 +192,13 @@ test("v4 bootstraps all twenty-nine reviewed sources including Sendai, eight air
   await publishTiles(source, { now: corpusNow });
   const directory = join(root, "bundle");
   const manifest = await exportPromotionV4(source.raw, directory, { chunkBytes: 90_000 });
-  assert.equal(manifest.sources.length, 29);
-  assert.equal(manifest.rows.tile_snapshot_spots, 656);
-  assert.equal(manifest.rows.tile_snapshots, 108);
-  assert.equal(manifest.rows.area_location_anchors, 143);
-  assert.equal(manifest.rows.area_point_mappings, 23);
+  assert.equal(manifest.sources.length, 30);
+  assert.equal(manifest.rows.tile_snapshot_spots, 657);
+  assert.equal(manifest.rows.tile_snapshots, 109);
+  assert.equal(manifest.rows.area_location_anchors, 144);
+  assert.equal(manifest.rows.area_point_mappings, 24);
   assert.equal((await applyPromotionV4(target, directory, manifest.wholeBundleSha256)).status, "completed");
-  assert.equal((target.prepare("SELECT count(*) n FROM tile_snapshot_spots").get() as { n: number }).n, 656);
+  assert.equal((target.prepare("SELECT count(*) n FROM tile_snapshot_spots").get() as { n: number }).n, 657);
   // Sendai keeps its ADR-0017 v1 anchor (no scope/basis); all ADR-0018 facility anchors keep both through the bootstrap.
   assert.deepEqual(target.prepare("SELECT anchor_id, area_scope, anchor_basis FROM area_location_anchors ORDER BY anchor_id").all()
     .map(r => ({ ...(r as object) })), [
@@ -252,6 +252,7 @@ test("v4 bootstraps all twenty-nine reviewed sources including Sendai, eight air
     { anchor_id: "aa_hiroshimaairportterminal", area_scope: "facility", anchor_basis: "referenceDatasetPoint" },
     { anchor_id: "aa_hotelsanrakukanazawa", area_scope: "facility", anchor_basis: "officialAddressGeocode" },
     { anchor_id: "aa_hotelvistakanazawa", area_scope: "facility", anchor_basis: "officialAddressGeocode" },
+    { anchor_id: "aa_kanazawa21museum", area_scope: "facility", anchor_basis: "officialAddressGeocode" },
     { anchor_id: "aa_kanazawaartvillage", area_scope: "facility", anchor_basis: "officialAddressGeocode" },
     { anchor_id: "aa_kassennomura", area_scope: "facility", anchor_basis: "officialAddressGeocode" },
     { anchor_id: "aa_kkrkanazawa", area_scope: "facility", anchor_basis: "officialAddressGeocode" },

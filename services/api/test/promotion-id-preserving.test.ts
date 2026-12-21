@@ -184,7 +184,7 @@ test("re-running is safe: the same input preserves the same 513 entries, a promo
 });
 
 test("the additive list is exactly Tokyo, Kanazawa and the hotels, disjoint from the live sources", () => {
-  assert.deepEqual(Object.keys(ADDITIVE_SOURCES).sort(), [...TOKYO, ...KANAZAWA, ...HOTELS].sort());
+  assert.deepEqual(Object.keys(ADDITIVE_SOURCES).sort(), [...TOKYO, ...KANAZAWA, ...HOTELS, "kanazawa21-museum-smoking-places"].sort());
   for (const id of HOTELS) assert.equal(Object.hasOwn(LIVE_SOURCES, id), false, id);
 });
 

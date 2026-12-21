@@ -1093,6 +1093,37 @@
           "reviewDueAt": "2027-02-08"
         }
       ]
+    },
+    {
+      "sourceId": "kanazawa21-museum-smoking-places",
+      "rightsReviewedAt": "2026-12-20",
+      "rightsEvidence": "ADR-0018 D-R normalized fact reference from the museum's official visitor-guide page. Footer copyright reservation only; the menu 'サイトポリシー' (g=60) is the personal-information regulation. No reproduction, information-use or database prohibition found. Not operator permission or an open licence. No expressive content copied.",
+      "sourceObservedAt": null,
+      "editionLabel": null,
+      "editionObservedAt": "2026-12-20",
+      "reviewDueAt": "2027-03-20",
+      "reviewerNote": "Recheck the statement 館内全面禁煙 / 館外の広坂口付近の喫煙コーナー and the address on the access page (g=7). Exact corner position, hours, tobacco types and conditions are not stated and never inferred. Publisher objection or explicit information-use restriction requires hold/re-review. Not G5 approval.",
+      "knownAdvisories": [],
+      "rights": [
+        {
+          "url": "https://www.kanazawa21.jp/data_list.php?g=35&d=1",
+          "scope": {
+            "kind": "htmlText",
+            "ranges": [
+              {
+                "start": "Copyright &copy; 2024 21st Century Museum",
+                "end": "All right reserved."
+              }
+            ],
+            "requiredMarkers": [
+              "21st Century Museum of Contemporary Art, Kanazawa"
+            ]
+          },
+          "reviewedFingerprint": "a0fa0d2927f31a580e562f03c9c3ee1a72d35ffd1728f415772670eac1763c25",
+          "reviewedAt": "2026-12-20",
+          "reviewDueAt": "2027-03-20"
+        }
+      ]
     }
   ]
 }

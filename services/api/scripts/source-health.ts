@@ -30,6 +30,7 @@ import { ROUTE_INN_KANAZAWA_EKIMAE_PAGE_URL } from "../src/pipeline/route-inn-ka
 import { HOTEL_VISTA_KANAZAWA_PAGE_URL } from "../src/pipeline/hotel-vista-kanazawa-adapter.ts";
 import { DORMY_INN_KANAZAWA_PAGE_URL } from "../src/pipeline/dormy-inn-kanazawa-adapter.ts";
 import { SMILE_HOTEL_KANAZAWA_NISHIGUCHI_PAGE_URL } from "../src/pipeline/smile-hotel-kanazawa-nishiguchi-adapter.ts";
+import { KANAZAWA21_MUSEUM_PAGE_URL } from "../src/pipeline/kanazawa21-museum-adapter.ts";
 
 const root = new URL("../../../services/data-pipeline/fixtures/", import.meta.url);
 const resources: Record<string, { filename: string; url: string }> = {
@@ -50,6 +51,7 @@ const repositoryReviewedResources: Record<string, { filename: string; url: strin
   "hotel-vista-kanazawa-smoking-places": { filename: "hotel-vista-kanazawa-page-facts.csv", url: HOTEL_VISTA_KANAZAWA_PAGE_URL },
   "dormy-inn-kanazawa-smoking-places": { filename: "dormy-inn-kanazawa-page-facts.csv", url: DORMY_INN_KANAZAWA_PAGE_URL },
   "smile-hotel-kanazawa-nishiguchi-smoking-places": { filename: "smile-hotel-kanazawa-nishiguchi-page-facts.csv", url: SMILE_HOTEL_KANAZAWA_NISHIGUCHI_PAGE_URL },
+  "kanazawa21-museum-smoking-places": { filename: "kanazawa21-museum-page-facts.csv", url: KANAZAWA21_MUSEUM_PAGE_URL },
   "kassen-nomura-smoking-places": { filename: "kassen-nomura-page-facts.csv", url: KASSEN_NOMURA_PAGE_URL },
   "kanazawa-artvillage-smoking-places": { filename: "kanazawa-artvillage-page-facts.csv", url: KANAZAWA_ARTVILLAGE_PAGE_URL },
 
@@ -85,6 +87,7 @@ const PAGE_FACTS: Record<string, NonNullable<HealthTarget["pageFact"]>> = {
   "hotel-vista-kanazawa-smoking-places": {"scope":{"kind":"htmlText","ranges":[{"start":"喫煙ブース（2F）","end":"[img:スモーキングコーナーのピクトグラムの描かれた扉の写真]"},{"start":"ホテルビスタ金沢 〒920-0031","end":"[link:tel:0762600007]"}],"requiredMarkers":["喫煙ブースを除き、館内は禁煙です","石川県金沢市広岡2-13-27"]},"reviewedFingerprint":"1dbc6c2135a39b900d8a19ab04b438b91bb6cd07b8a11e70028eb59cd595855c"},
   "dormy-inn-kanazawa-smoking-places": {"scope":{"kind":"htmlText","ranges":[{"start":"7F喫煙フロアー/1Ｆに液晶TV付喫煙ブースがございます。","end":"総合TOP"}],"requiredMarkers":["1Ｆに液晶TV付喫煙ブース"]},"reviewedFingerprint":"22127e77a070e24c40b0a4043564d6cb70e1e651b9fa610266b06827ceaa9f60"},
   "smile-hotel-kanazawa-nishiguchi-smoking-places": {"scope":{"kind":"htmlText","ranges":[{"start":"愛煙家の方のために指定の喫煙スペースを設けております。","end":"[img:ズボンプレッサーのアイコン]"},{"start":"Smile Hotel Kanazawa Nishiguchi Ekimae [img:] チェックイン","end":"[img:] マップ"}],"requiredMarkers":["指定の喫煙スペース","石川県金沢市広岡3丁目2番37号"]},"reviewedFingerprint":"13b772362b0375cb8b6da5dc0c533469959752eb7b0d27a62fcf3cb53d1f6e6f"},
+  "kanazawa21-museum-smoking-places": {"scope":{"kind":"htmlText","ranges":[{"start":"館内は、全面禁煙です。","end":"フラッシュ、三脚"}],"requiredMarkers":["館内は、全面禁煙","広坂口付近の喫煙コーナー"]},"reviewedFingerprint":"1ce592d0044c3cc4d3993b0b7dcbccd76878f3569c3e6f55a354bb5ee8e069d9"},
   "kassen-nomura-smoking-places": {"scope":{"kind":"htmlText","ranges":[{"start":"※店内は禁煙となります","end":"カウンター席 6席"},{"start":"〒921-8116","end":"駐車場 6台分"}],"requiredMarkers":["店内は禁煙","店外に喫煙スペース","石川県金沢市泉野出町3-3-32"]},"reviewedFingerprint":"d3144059a13498d5ddac8c51ac4d4c07870963b22242a725d1faf3cf747583e2"},
   "kanazawa-artvillage-smoking-places": {"scope":{"kind":"htmlText","ranges":[{"start":"大和町広場 設備及び諸注意事項","end":"大和町広場 平面図"},{"start":"〒920-0046","end":"Copyright ©"}],"requiredMarkers":["園路","喫煙場所","石川県金沢市大和町1-1"]},"reviewedFingerprint":"954412b24dc56490db1e41a9c36c69b11aff108f25710bdae2962039c51f7347"},
 
