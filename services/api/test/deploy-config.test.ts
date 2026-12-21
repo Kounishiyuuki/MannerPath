@@ -57,7 +57,7 @@ test("production and staging bind their provisioned databases; local retains pla
     const [db, reports] = databases;
     assert.equal(db.binding, "DB", `${name}: binding name`);
     assert.equal(db.migrations_dir, "migrations", `${name}: migrations dir`);
-    assert.equal(db.database_id, name === "production" ? "ffbaea1e-b57e-4064-abeb-a0c53f459662" : name === "staging" ? STAGING.db : PLACEHOLDER_DATABASE_ID, `${name}: canonical database_id must match the reviewed target`);
+    assert.equal(db.database_id, name === "production" ? "9908396f-5c6f-4872-b0bf-03e03f405aad" : name === "staging" ? STAGING.db : PLACEHOLDER_DATABASE_ID, `${name}: canonical database_id must match the reviewed target`);
     assert.equal(reports.binding, "REPORTS_DB", `${name}: report store binding name`);
     assert.equal(reports.migrations_dir, "migrations-reports", `${name}: report store migrations dir`);
     assert.equal(reports.database_id, name === "production" ? "e641b1df-8042-4522-8463-804c6ba57868" : name === "staging" ? STAGING.reports : PLACEHOLDER_REPORTS_DATABASE_ID, `${name}: REPORTS_DB database_id must match the reviewed target`);
@@ -73,7 +73,7 @@ test("DB and REPORTS_DB are separate databases with separate migration streams i
     assert.notEqual(db.database_id, reports.database_id, `${name}: DB and REPORTS_DB must never be one database`);
     assert.notEqual(db.database_name, reports.database_name, `${name}: distinct database names`);
     assert.notEqual(db.migrations_dir, reports.migrations_dir, `${name}: distinct migration streams`);
-    assert.equal(reports.database_name, `${db.database_name.replace(/-(blue|green)$/, "")}-reports`, `${name}: REPORTS_DB name is stable, not a blue/green slot`);
+    assert.equal(reports.database_name, `${db.database_name.replace(/-(blue|green)(-[0-9]{8})?$/, "")}-reports`, `${name}: REPORTS_DB name is stable, not a blue/green slot`);
     assert.doesNotMatch(reports.database_name, /(blue|green)/i, `${name}: the report store is never a blue/green slot`);
   }
   const reportIds = environments.map(([, env]) => env.d1_databases[1].database_id);

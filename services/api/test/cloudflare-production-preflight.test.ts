@@ -16,7 +16,7 @@ const fileSha256 = (db: "DB" | "REPORTS_DB", name: string) => sha256(readFileSyn
 const reviews = JSON.parse(readFileSync(`${apiDir}/release/production-migration-review.json`, "utf8")).reviews;
 function base(stage: Inputs["stage"] = "before-deploy"): Inputs {
   const target = { worker: PRODUCTION_WORKER, accountReviewRef: "TEST ONLY",
-    DB: { id: "ffbaea1e-b57e-4064-abeb-a0c53f459662", name: "mannerpath-production" },
+    DB: { id: "9908396f-5c6f-4872-b0bf-03e03f405aad", name: "mannerpath-production-green-20261220" },
     REPORTS_DB: { id: "e641b1df-8042-4522-8463-804c6ba57868", name: "mannerpath-production-reports" },
     currentCrons: [], reviewedBy: "TEST ONLY", reviewedAt: "2026-11-09T09:50:00Z" };
   const targetBytes = JSON.stringify(target);

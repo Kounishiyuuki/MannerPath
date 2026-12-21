@@ -1,4 +1,4 @@
-# 金沢 第1バッチ 本番昇格計画（2026-12-20・ローカル予行演習済み・本番未実行）
+# 金沢 第1バッチ 本番昇格計画と実施記録（2026-12-20・本番反映済み）
 
 この文書は計画と予行演習の記録。**本番への書き込みは行っていない。** 実行には運営者の G5 承認記録と、本番書き込みの承認が別途必要。
 手順の本体は [ID_PRESERVING_PROMOTION_RUNBOOK](ID_PRESERVING_PROMOTION_RUNBOOK.md)。
@@ -51,3 +51,67 @@
 - BLUE（現在の本番 DB）にはこの手順で書き込まない。失敗したら `DB` の結合を BLUE に戻して再デプロイする。
 - BLUE の Time Travel bookmark を事前に記録する（BLUE に誤って書き込んだ場合のみ使う）。
 - リリースが受理されるまで BLUE を残す。
+
+## G5 承認記録（2026-12-20）
+
+運営者（メンテナー）が 2026-12-20 に、次の8ソースについて ADR-0018 D-R の限定的な factReference による掲載を承認した。
+**施設側から個別の掲載許諾を得た記録ではない。**
+
+対象：割鮮のむら、金沢市民芸術村、KKRホテル金沢、ホテル山楽、スマイルホテル金沢西口駅前、
+ホテルルートイン金沢駅前、ホテルビスタ金沢、金沢マンテンホテル駅前。
+
+承認の条件（維持する）:
+- 施設の目安位置（`areaApproximate`）として掲載する。
+- 利用条件が不明なものは一般利用可能と断定しない（`accessType=unknown`）。
+- マンテン駅前は1Fのみ。
+- 文章・画像・地図・ロゴを転載しない。
+- 出典と位置情報（ABR・公共データ利用規約1.0）の表示を維持する。
+- 公開直前に情報源を再確認する：2026-12-20 に `npm run source:health -- --live --repository-reviewed --source=<id>` を8件とも実行し、すべて `ok`。
+
+除外したもの：ドーミーイン（規約 第11条・第12条）と、地番規約の確認待ちの5施設。
+
+## 実施記録（2026-12-20）
+
+- 計画からの変更：2段階に分けず、8ソースを1回で昇格した。
+  - 理由：8件とも新しいタイルに入り、既存81タイルは変わらない。そのため ADR-0005 の revision ゲートも満たす。切り替えも1回で済む。
+- 基準データ：本番 DATA DB を再エクスポートした。SHA-256 `5c65659a…6f38` で、予行演習時のエクスポートと同一。513地点 / 6ソース / migration 0030。
+- ローカルでの準備：
+  - エクスポートの複製に 0031〜0033 を適用した。
+  - `promotion:id-preserving --expect-added 8` → preserved 513 / published 521 / tiles 86。
+  - bundle `7b93496e27f8ab63fba5a7c98cf01d44b5aede9933e04f8426ea072ffecfe7e1`（2 chunks）
+  - plan `eb03b5ea13a3b58cb1327cc248bbce3e96ce9aee879d9d1b2b54a4162e7c87bf`（4 files）
+  - verify、apply-local、verify-import-plan はいずれも成功。
+  - 既存地点の SQL チェック：0/0/0。
+  - 品質解析：failedChecks 0。
+  - runbook の DTO・revision 比較：`verified`。0030 のスキーマは現行コードで読めないため、比較の基準には migration 済みの複製を使った。
+- GREEN：
+  - D1 `mannerpath-production-green-20261220`（`9908396f-5c6f-4872-b0bf-03e03f405aad`）を作成した。
+  - migration 0001〜0033 を適用し、plan を順にインポートした。readiness は `completed`。
+- 切り替え前の検証：
+  - 一時的な確認用 Worker（DB=GREEN のみ、REPORTS_DB・R2・cron なし）を立て、現行本番（BLUE）と HTTP で比較した。
+  - 81タイルの spots と sources に差分なし。513件の詳細 API の応答がバイト一致。新規8件は詳細 API が 200。
+  - 確認用 Worker は比較の後に削除した。
+- Worker の差分（`ae3bd0a` 付近の 2026-10-05 版 → `d5030d7`）：
+  - 変数 `REPORT_REGISTRATION=paused` を追加した（より制限的）。
+  - `/v1/config` の report schema が 2 から 3 に変わった。v1.0 の Release ビルドは申請機能がオフなので、閲覧には影響しない。
+  - production の secrets はゼロのため、App Attest は unsupported のままで、`reports.available=false`。
+  - cron なし。REPORTS_DB の結合と migration は変更していない。
+- 依存関係の注意：
+  - ローカルの `node_modules` は hono 4.13.8 で、lockfile は 4.13.16 だった。
+  - 4.13.8 では GHSA-h7mg-cq63-vhpq のテストが失敗する。
+  - デプロイ前に `npm ci` で 4.13.16 にそろえた。デプロイは必ず `npm ci` の後に行うこと。
+- 切り替え：
+  - `wrangler deploy --env production` で、コードと DB の結合を1回のデプロイで変更した。
+  - バージョン `87ed9a3d-dd60-4712-8e9e-1720e245f4b3` が 100%。
+- 切り替え後の確認：
+  - 86タイル・521件の詳細が、検証済みの GREEN と一致した。
+  - `release:data-audit`（既存81タイル）は rc=0：6ソースで 344+17+3+114+32+3 = 513。
+  - 新規8件はすべて `areaApproximate`、access unknown、出典と ABR の表示あり。
+  - `/v1/readiness` は completed。`/v1/config` は `reports.available=false`。
+  - App Attest challenge と report の POST はどちらも 503。
+- `release:data-audit` の制約：すべてのソースに licenseName と licenseUrl を要求する。factReference のソースはライセンスが null なので、86タイル全体の監査は "Missing source attribution" で停止する。ツール側の更新が別途必要。
+- 復旧の手順：
+  - 旧 Worker バージョン `893b2548-0871-4d75-ad20-369ab42911c6` と、BLUE `mannerpath-production`（`ffbaea1e…`、migration 0030）の組み合わせに戻す。
+  - BLUE の Time Travel bookmark：`000000d4-00000000-00005147-c82f756c0cab9d7afb5de9e4eda2d5ec`。
+  - 戻すコマンド：`npx wrangler rollback 893b2548-0871-4d75-ad20-369ab42911c6 --env production`。旧バージョンは BLUE に結合しているので、この1コマンドで戻る。
+  - BLUE は、リリースが受理されるまで削除しない。
