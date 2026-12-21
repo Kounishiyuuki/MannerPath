@@ -192,6 +192,28 @@ enum SpotPresentation {
         ApproximateLocation.distance(distance(result.distanceMeters), approximate: result.spot.verification.isAreaApproximate)
     }
 
+    /// The list row's short precision word (ADR-0017): still says an area pin is approximate, without the area name
+    /// the detail and VoiceOver carry. nil only for the publisher's own point.
+    static func rowPrecision(_ spot: Spot) -> String? {
+        // Only the publisher's point is silent; a missing precision is not known to be exact.
+        guard let precision = spot.verification.locationPrecision else { return String(localized: "Location precision unknown") }
+        return spot.verification.isAreaApproximate ? String(localized: "Approximate location") : locationNote(precision)
+    }
+
+    /// The list row's status line: precision, then who may use it (unknown stays 「不明」), then the evidence tier.
+    /// A known type leads it; confirmation age, host and source live in the detail (2026-12-21 list redesign).
+    static func rowStatus(_ spot: Spot) -> String {
+        let kind: String? = spot.spotSubtype == nil && spot.spotType == .unknown ? nil : type(spot)
+        return [kind, rowPrecision(spot), String(localized: "Access: \(access(spot))"), evidence(spot)]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Freshness stays in the row only when it is a warning: stale or never dated. A recent date is in the detail.
+    static func rowFreshness(_ result: NearbyResult) -> String? {
+        let unknown = result.verificationAge == nil && SpotFreshness.referenceDate(result.spot) == nil
+        return result.freshness == .stale || unknown ? confirmation(result) : nil
+    }
+
     /// ADR-0017 list note, nil for a pin that is the place's own point.
     static func approximateLocationNote(_ spot: Spot) -> String? {
         spot.verification.isAreaApproximate ? ApproximateLocation.listNote(areaName: spot.verification.locationArea?.name) : nil

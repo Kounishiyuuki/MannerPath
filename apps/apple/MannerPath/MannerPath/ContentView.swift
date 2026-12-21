@@ -789,13 +789,16 @@ struct ContentView: View {
                     unfilteredEmptyState
                 }
             } else if let area = model.resultsArea {
+                // When no row has a detour, the banner above already says the list is straight-line; repeating it
+                // on every row only pushed the places down. A row says so only when others do have a detour.
+                let someDetour = displayResults.contains { $0.detourSeconds != nil }
                 ForEach(displayResults, id: \.nearby.spot.id) { ranked in
                     // As a pin does: the summary with directions and details leads the sheet, and the map marks it.
                     Button {
                         selectSpot(ranked.nearby.spot.id)
                     } label: {
                         NearbySpotRow(result: ranked.nearby, detourSeconds: ranked.detourSeconds,
-                                      routeMode: model.destination != nil,
+                                      routeMode: model.destination != nil && someDetour,
                                       locationAccuracyMeters: area.deviceLocation?.horizontalAccuracyMeters ?? 0)
                     }
                     .buttonStyle(.plain)
@@ -1079,18 +1082,13 @@ private struct NearbySpotRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
+            // Pick-a-place hierarchy (2026-12-21): name, distance, then one status line. Precision, access and evidence
+            // stay visible so nothing reads as generally usable; confirmation age, host and sources are in the detail.
+            VStack(alignment: .leading, spacing: 4) {
                 Text(SpotPresentation.name(result.spot))
                     .font(.headline)
                 Text("\(SpotPresentation.distance(result)) straight-line · \(SpotPresentation.bearing(result, accuracyMeters: locationAccuracyMeters))")
-                    .fontWeight(.medium)
                     .monospacedDigit()
-                Text(typeLine)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                if let note = SpotPresentation.approximateLocationNote(result.spot) {
-                    Label(note, systemImage: "mappin.and.ellipse").foregroundStyle(.secondary)
-                }
                 if let detourSeconds {
                     Text("About \(Int((detourSeconds / 60).rounded())) min added walking time")
                         .fontWeight(.semibold)
@@ -1098,7 +1096,8 @@ private struct NearbySpotRow: View {
                     Text("Walking detour unconfirmed · straight-line fallback")
                         .foregroundStyle(.secondary)
                 }
-                Label("\(SpotPresentation.evidence(result.spot)) · \(SpotPresentation.confirmation(result))",
+                Label([SpotPresentation.rowStatus(result.spot), SpotPresentation.rowFreshness(result)]
+                        .compactMap { $0 }.joined(separator: " · "),
                       systemImage: SpotPresentation.existenceSymbol(result.spot.verification.existenceTier))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -1116,13 +1115,6 @@ private struct NearbySpotRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(SpotPresentation.name(result.spot))
         .accessibilityValue(accessibilitySummary)
-    }
-
-    // Type, host (when stated) and access: what the place is, where, and who may use it.
-    private var typeLine: String {
-        [SpotPresentation.type(result.spot), SpotPresentation.host(result.spot.hostType),
-         String(localized: "Access: \(SpotPresentation.access(result.spot))")]
-            .compactMap { $0 }.joined(separator: " · ")
     }
 
     private var accessibilitySummary: String {

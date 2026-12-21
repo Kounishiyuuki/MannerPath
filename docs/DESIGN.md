@@ -223,6 +223,12 @@ Each screen: **Current implementation → Stitch target → Apple-native interpr
   Header shows count and data freshness/state. Destination mode keeps its distance-origin explanation.
 - **Required change:** move `NearbySpotRow` into a `List`; keep existing content and ranking. Do not add crowding,
   ratings or photo counts.
+- **Row content (2026-12-21):** a row is for picking a place quickly: name; straight-line distance and bearing (or the
+  walking detour); one secondary status line with the evidence symbol — known type, short precision (「位置は目安」,
+  「位置の精度は不明」; silent only for the publisher's point), 「利用条件: …」 (unknown stays 「不明」) and the evidence
+  tier. Freshness appears in the row only as a warning (stale or undated); the age, host, area name and sources are in
+  the detail. VoiceOver keeps the full approximate-area note. When no row has a detour, the destination banner alone
+  says the list is straight-line; rows repeat it only when others do have a detour.
 
 ### 5.5 Selected spot (sheet summary)
 

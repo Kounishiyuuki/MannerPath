@@ -116,6 +116,21 @@ struct SpotDetailPrecisionTests {
 
     // MARK: - fixtures
 
+    // 2026-12-21 list redesign: the shorter row still says an area pin is approximate, names access (unknown stays
+    // 「不明」) and the evidence tier, so a trimmed row never reads as an exact, generally usable place.
+    @Test func compactRowKeepsPrecisionAccessAndEvidence() throws {
+        let japanese = try #require(Bundle.main.path(forResource: "ja", ofType: "lproj").flatMap(Bundle.init(path:)))
+        #expect(japanese.localizedString(forKey: "Approximate location", value: nil, table: nil) == "位置は目安")
+        let approximate = spot(precision: .areaApproximate, area: LocationArea(name: "上野恩賜公園", kind: "park"))
+        let status = SpotPresentation.rowStatus(approximate)
+        #expect(status.contains(String(localized: "Approximate location")))
+        #expect(status.contains(SpotPresentation.evidence(approximate)))
+        #expect(status.contains(String(localized: "Access: \(SpotPresentation.access(approximate))")))
+        #expect(SpotPresentation.rowPrecision(spot(precision: .publisherPoint)) == nil)
+        #expect(SpotPresentation.rowPrecision(spot(precision: .unknown)) == String(localized: "Location precision unknown"))
+        #expect(SpotPresentation.rowPrecision(spot(precision: nil)) == String(localized: "Location precision unknown"))
+    }
+
     private func spot(precision: LocationPrecision?, existence: ExistenceEvidence = .official, name: String = "spot",
                       area: LocationArea? = nil) -> Spot {
         Spot(id: name, mergedInto: nil, name: name, latitude: origin.latitude, longitude: origin.longitude,

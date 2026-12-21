@@ -16,6 +16,9 @@ final class K_ReportsOffUITests: MannerPathUITestCase {
             XCTAssertFalse(app.buttons[id].exists, "\(id) shown with reports off", file: file, line: line)
         }
         XCTAssertFalse(app.buttons["喫煙所を追加"].exists, file: file, line: line)
+        // A build with reporting compiled off shows no intake state at all; the server's pause is for report builds.
+        XCTAssertFalse(app.staticTexts["新規申請の受付停止中"].exists, file: file, line: line)
+        XCTAssertFalse(app.buttons["新規申請の受付停止中"].exists, file: file, line: line)
     }
 
     func testBrowsingMapListDetailAndAboutHaveNoReportEntry() {
