@@ -229,7 +229,7 @@ MannerPathは、喫煙が認められている場所の位置や利用条件を�
 ・Apple Watchで近くの場所や距離・方向を確認
 ・ウィジェットから保存済みの近くの場所情報を参照
 
-現在の掲載地域は、東京都の一部（台東区、港区、江東区、武蔵野市）、大阪市、京都市です。各地域でも、公的機関の公開データを出典とする場所の一部を掲載しており、すべての喫煙場所を網羅するものではありません。掲載地域外では場所は表示されず、掲載がないことを表示します。営業時間や利用条件が不明な場合は、不明として表示します。施設内の目安位置は、正確な喫煙場所の位置と区別します。
+現在の掲載地域は、東京都の一部（台東区、港区、江東区、武蔵野市）、大阪市、京都市、金沢市の一部施設です。東京・大阪・京都では公的機関の公開データを出典とする場所の一部を、金沢では施設運営者の公開情報を出典とする場所を掲載しており、すべての喫煙場所を網羅するものではありません。掲載地域外では場所は表示されず、掲載がないことを表示します。営業時間や利用条件が不明な場合は、不明として表示します。施設内の目安位置は、正確な喫煙場所の位置と区別します。
 
 掲載情報だけで、その時点の喫煙可否を保証するものではありません。現地の掲示、施設のルール、自治体の規則を優先してください。日本では20歳未満の方は喫煙できません。法令上喫煙が認められている方を対象としています。
 
@@ -270,7 +270,7 @@ v1.0 browse-first (ADR-0022): the report capability is compiled off in Release. 
 ```text
 MannerPath is a navigation and local-rule compliance utility for adults legally permitted to smoke. It does not sell or advertise tobacco, reward consumption or guarantee permission to smoke. Follow posted signs and local rules. No account, payment or sign-in is required.
 
-Coverage is partial: parts of Tokyo (Taito, Minato, Koto and Musashino), Osaka City and Kyoto City. Other areas show an honest empty state. Access uncertainty, source, freshness and approximate positions are shown. From outside coverage, search for "浅草駅 東京" and select the Tokyo destination. This changes the browsing area, not your current location. Distant destinations do not offer a walking detour.
+Coverage is partial: parts of Tokyo (Taito, Minato, Koto and Musashino), Osaka City, Kyoto City and some facilities in Kanazawa (sourced from the facility operators' published information). Other areas show an honest empty state. Access uncertainty, source, freshness and approximate positions are shown. From outside coverage, search for "浅草駅 東京" and select the Tokyo destination. This changes the browsing area, not your current location. Distant destinations do not offer a walking detour.
 
 This version is read-only: there is no account, report, submission or photo feature. Browsing uses When In Use location on the device for ranking, distance and bearing. Requests to our server contain geographic tile IDs, not raw GPS.
 
