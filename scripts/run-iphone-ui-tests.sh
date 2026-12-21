@@ -151,6 +151,8 @@ if [ -z "${MP_UI_PHASES:-}" ] || [[ " $MP_UI_PHASES " == *" reports-off "* ]]; t
   phase_derived="$derived-reports-off" run_phase reports-off -only-testing:MannerPathUITests/K_ReportsOffUITests
   xcrun simctl uninstall "$sim" "$bundle_id" 2>/dev/null || true
   xcrun simctl install "$sim" "$app_path"
+  # A reinstall drops the location grant that the later phases (dark, large text) depend on.
+  xcrun simctl privacy "$sim" grant location "$bundle_id"
 fi
 
 xcrun simctl ui "$sim" appearance dark
