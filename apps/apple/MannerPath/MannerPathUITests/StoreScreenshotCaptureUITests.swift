@@ -71,8 +71,20 @@ final class StoreScreenshotCaptureUITests: MannerPathUITestCase {
         let notice = app.descendants(matching: .any)["sourceModificationNotice"].firstMatch
         scrollTo(notice, maxSwipes: 15)
         try capture("review-processing-notice")
-        let license = app.descendants(matching: .any)["sourceLicenseLink"].firstMatch
-        scrollTo(license, maxSwipes: 15)
-        try capture("04-official-source-license")
+        // Two valid source shapes (ADR-0018 D-R): an open licence shows its name and a link; a reviewed fact reference
+        // shows 「なし（公開情報の事実のみ参照）」 and must not offer a licence link it does not have.
+        let licenseValue = app.descendants(matching: .any)["sourceLicenseValue"].firstMatch
+        scrollTo(licenseValue, maxSwipes: 15)
+        let licenseText = licenseValue.label + " " + String(describing: licenseValue.value ?? "")
+        let licenseLink = app.descendants(matching: .any)["sourceLicenseLink"].firstMatch
+        if licenseText.contains("事実のみ参照") {
+            XCTAssertFalse(licenseText.contains("不明"), "A fact reference must not read as an unknown licence")
+            XCTAssertFalse(licenseLink.exists, "A fact-reference source has no licence link")
+            try capture("04-official-source-fact-reference")
+        } else {
+            XCTAssertFalse(licenseText.contains("不明"), "A published open-licence source names its licence")
+            scrollTo(licenseLink, maxSwipes: 15)
+            try capture("04-official-source-license")
+        }
     }
 }
