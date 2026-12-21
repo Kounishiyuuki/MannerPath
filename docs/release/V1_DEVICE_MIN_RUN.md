@@ -41,11 +41,17 @@ opened.
 | --- | --- | --- |
 | B1 | Open the Watch app before the iPhone | W1 (first-use notice, "open iPhone to sync") |
 | B2 | Open iPhone Nearby, then the Watch app; look at iPhone and Watch widgets | W2, G2/S1/S2, G3/G3b, WG2/S3–S4 |
+| B2b | iPhone home screen: add the MannerPath widget (small and medium); leave 15 min, check it updated; tap it — the app opens on Nearby (a fresh widget opens the place it shows) | WG2/S3–S4 |
 | B3 | Refresh twice; reinstall the iPhone app only | W2c |
 | B4 | Open each detail type on the Watch (exact, approximate, unknown precision) | W5b |
 | B5 | Watch large text; VoiceOver on the Watch | W9/W10, A1W |
 | B6 | iPhone off or out of range, Watch radios off; force-quit and reopen | W3 |
 | B7 | Leave for more than 1 h, reopen | W5 |
+
+**2026-12-21 additions (fold into A/B, no extra session):** Kanazawa (8 facility places, 2026-12-20) is a covered
+area too. In A6/B4 open a Kanazawa place: the pin is approximate (「位置は…内の目安です」), 利用条件 「不明」, and the
+Sources screen reads 「ライセンス：なし（公開情報の事実のみ参照）」 (a licensed source such as Taito shows its licence
+and link). A detail with no stated type reads 場所の種類 「不明」.
 
 ## Session C — text-only report on the signed build (only after G16 and G23)
 

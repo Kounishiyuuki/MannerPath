@@ -33,7 +33,8 @@ struct SpotDetailView: View {
                 Text(SpotPresentation.name(spot))
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
-                LabeledContent("Physical type", value: SpotPresentation.type(spot))
+                // The row label already says "type": an unknown value reads 「不明」, not 「場所の種類は不明」 twice over.
+                LabeledContent("Physical type", value: spot.spotSubtype == nil && spot.spotType == .unknown ? String(localized: "Unknown") : SpotPresentation.type(spot))
                 if let host = SpotPresentation.host(spot.hostType) {
                     LabeledContent("Located at", value: host)
                 }

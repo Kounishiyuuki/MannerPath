@@ -32,6 +32,7 @@ struct NearbyAttributionView: View {
                                 .foregroundStyle(.secondary)
                         }
                         LabeledContent("License", value: SourceAttributionPresentation.licenseLabel(name: source.licenseName, url: source.licenseURL))
+                            .accessibilityIdentifier("sourceLicenseValue")
                         if let rawURL = source.licenseURL {
                             if let url = SourceAttributionPresentation.licenseURL(rawURL) {
                                 Link("Open license information", destination: url)
