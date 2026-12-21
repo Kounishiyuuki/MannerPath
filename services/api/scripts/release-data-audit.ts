@@ -17,7 +17,14 @@ export function validateTiles(input: unknown): string[] {
     || new Set(input).size !== input.length) throw new Error('Expected 1..100 distinct canonical z14 tile IDs');
   return input;
 }
+const present = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
+// A reviewed fact reference (ADR-0018 D-R) has no open licence: both licence fields are null and the attribution must
+// name the publisher's page. A half-filled licence is not a fact reference and still fails.
+export function isFactReferenceSource(source: TileSourceV1) {
+  return source.licenseName === null && source.licenseUrl === null && present(source.attributionText) && /https?:\/\/\S+/.test(source.attributionText!);
+}
 function validateSource(source: TileSourceV1) {
+  if (isFactReferenceSource(source)) { if (!present(source.id) || !present(source.displayName)) throw new Error('Missing source attribution'); return; }
   if (![source.id, source.displayName, source.licenseName, source.attributionText].every(v => typeof v === 'string' && v.trim().length > 0)) throw new Error('Missing source attribution');
   let url: URL;
   try { url = new URL(source.licenseUrl ?? ''); } catch { throw new Error('Missing source license URL'); }
@@ -108,7 +115,7 @@ export async function collectProductionAudit(input: unknown, fetcher: typeof fet
     schemaVersion: 1, origin: PRODUCTION_ORIGIN, startedAt, observedAt: new Date().toISOString(),
     scope: 'Explicit bounded tile footprint; no global inventory endpoint. Does not prove absence of other published tiles.',
     queriedTiles, readiness, schemaVersions: config.schemaVersions, minimumSupportedSchemaVersions: config.minimumSupportedSchemaVersions, reportsAvailable: config.reports.available, photoEvidenceEnabled: config.reports.photoEvidenceEnabled,
-    counts: { tiles: queriedTiles.length, spots: values.length, sources: sources.size,
+    counts: { tiles: queriedTiles.length, spots: values.length, sources: sources.size, factReferenceSources: [...sources.values()].filter(isFactReferenceSource).length,
       areaApproximate: values.filter(s => s.verification.locationPrecision === 'areaApproximate').length,
       accessUnknown: values.filter(s => s.accessType === 'unknown').length,
       hoursUnknown: values.filter(s => s.openingHours.status !== 'parsed').length,
