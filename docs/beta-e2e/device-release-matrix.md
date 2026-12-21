@@ -159,7 +159,7 @@ iPhone paired with the Watch, standing inside published coverage unless the row 
 | A1 | VoiceOver on | List rows, pins, filters, detail | Labels + values read in a sensible order; all operable | notes | P1 | |
 | P16a | Dark and light appearance | Nearby, detail, Data & Privacy | Legible, no invisible text | screenshot | P2 | |
 | P24 | Loaded, detail open | Background ≥10 min; return | Detail still open, location refresh, no crash | — | P1 | |
-| R1 | Production (reports off) | Open detail and About | "Reports are currently unavailable."; no report/App Attest request while browsing | — | P0 | |
+| R1 | Production (reports off) | Open map, list, detail and About | v1.0 Release compiles reporting off (`MANNERPATH_REPORTS_ENABLED` unset): no 「喫煙所を追加」, no 「新規申請の受付停止中」, no report section, no report/App Attest request while browsing. The server-side pause text applies only to report-enabled builds (2026-12-21) | — | P0 | |
 | AI1 | First run on the paid team | Launch app | No crash at launch. Smoke only: it is **not** provisioning evidence — that is the T3 signed preflight output plus G2/S1–S2 and WG2/S3–S4 | — | P0 | |
 
 ### Apple Watch

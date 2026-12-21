@@ -26,7 +26,7 @@ Start: delete the app. Location not yet granted. Japanese device.
 | A4 | Select 上野駅 (Tokyo) | D1 (first match), D2 (destination row), D5 (far-destination text, no route failure) |
 | A5 | Drag the sheet medium ↔ large; read map and list | U1, D3, U3 |
 | A6 | Open a place from a row and from a pin; tap walking directions | P10, D4 (distance from destination), P14 (Apple Maps at the spot) |
-| A7 | Open About: support and privacy links, mail compose; open a place detail | G13; R1 (「受付停止」 while production intake is paused, no report request while browsing) |
+| A7 | Open About: support and privacy links, mail compose; open a place detail | G13; R1 (no report entry and no 「受付停止中」 anywhere in the v1.0 Release build) |
 | A8 | Airplane mode, force-quit, relaunch | P8/P9b (cached list, honest failure text) |
 | A9 | Settings: largest accessibility text + Reduce Transparency; repeat A3–A6 briefly | P17, L8, U5 |
 | A10 | VoiceOver on; search, pick a match, list rows, pins, filters, detail | A1, L7, U7 |
