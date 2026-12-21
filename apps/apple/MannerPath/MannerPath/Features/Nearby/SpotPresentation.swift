@@ -38,7 +38,7 @@ enum SpotPresentation {
         }
     }
 
-    /// Where the place is. nil for an unstated host: nothing is shown rather than "unknown".
+    /// Where the place is. nil for an unstated or "other" host: nothing is shown rather than a non-answer.
     static func host(_ value: HostType?) -> String? {
         switch value {
         case .municipality: String(localized: "Public facility")
@@ -48,8 +48,8 @@ enum SpotPresentation {
         case .convenienceStore: String(localized: "Convenience store")
         case .tobaccoShop: String(localized: "Tobacco shop")
         case .restaurantOrCafe: String(localized: "Restaurant or café")
-        case .other: String(localized: "Other host")
-        case .unknown, nil: nil
+        // "Other" names no place a user could look for, so it is left out like an unstated host.
+        case .other, .unknown, nil: nil
         }
     }
 

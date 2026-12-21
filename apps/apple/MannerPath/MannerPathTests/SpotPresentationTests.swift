@@ -6,6 +6,8 @@ struct SpotPresentationTests {
     @Test func unknownValuesRemainExplicitlyUnknown() {
         #expect(SpotPresentation.type(.unknown) == String(localized: "Unknown physical type"))
         #expect(SpotPresentation.access(.unknown) == String(localized: "Unknown"))
+        #expect(SpotPresentation.host(.other) == nil)
+        #expect(SpotPresentation.host(.station) == String(localized: "Station"))
         #expect(SpotPresentation.environment(.unknown) == String(localized: "Unknown"))
         #expect(SpotPresentation.tobacco(.unknown) == String(localized: "Unknown"))
         #expect(SpotPresentation.tobacco(.no) == String(localized: "Confirmed not supported"))
