@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Render the five App Store marketing images from real captures (see README.md).
 #   render.sh <capture folder> <output folder>
-# Capture folder: 01-map.jpeg 03-list.jpeg 05-maps.jpeg (iPhone), watch-01-nearby.png, widget-home.png.
+# Capture folder: 01-map.jpeg 03-list.jpeg 05-maps.jpeg (iPhone), kanazawa-list.jpeg, kanazawa-map-dark.jpeg.
 # Writes 6.9" (1320x2868) and 6.3" (1206x2622) JPEGs without alpha, plus preview.jpg.
 set -euo pipefail
 src=$(cd "$1" && pwd); out=$(mkdir -p "$2" && cd "$2" && pwd)
@@ -9,7 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 icon="$here/../../../../apps/apple/MannerPath/MannerPath/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
 chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 tmp=$(mktemp -d)
-for f in 01-map.jpeg 03-list.jpeg 05-maps.jpeg watch-01-nearby.png widget-home.png; do
+for f in 01-map.jpeg 03-list.jpeg 05-maps.jpeg kanazawa-list.jpeg kanazawa-map-dark.jpeg; do
   [ -f "$src/$f" ] || echo "PLACEHOLDER: $f missing; its slide shows a capture-pending frame" >&2
 done
 for size in 1320x2868 1206x2622; do
