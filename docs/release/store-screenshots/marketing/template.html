@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<!--
+  App Store marketing screenshot template. Rendered by render.sh with headless Chrome.
+  Query: ?n=<slide 1-5>&src=<folder of real app captures>&icon=<AppIcon.png path>
+  All sizes are in vw so one layout renders at 1320x2868 (6.9") and 1206x2622 (6.3") natively.
+-->
+<style>
+  :root { --ink:#1b1b1d; --brand1:#ffd84a; --brand2:#ffb400; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100vw; height:100vh; overflow:hidden; }
+  body {
+    font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", -apple-system, sans-serif;
+    color: var(--ink);
+    background: linear-gradient(165deg, var(--brand1) 0%, var(--brand2) 100%);
+    position: relative;
+  }
+  .brand { position:absolute; top:7vw; left:0; right:0; display:flex; justify-content:center; align-items:center; gap:2.2vw; }
+  .brand img { width:7.5vw; height:7.5vw; border-radius:1.7vw; box-shadow:0 0.4vw 1.2vw rgba(0,0,0,.12); }
+  .brand span { font-weight:700; font-size:4.1vw; letter-spacing:.02em; }
+  .copy { position:absolute; top:20vw; left:7vw; right:7vw; text-align:center; }
+  h1 { font-weight:800; font-size:8.6vw; line-height:1.32; letter-spacing:.01em; white-space:pre-line; }
+  p  { margin-top:3.6vw; font-weight:600; font-size:4.2vw; line-height:1.5; opacity:.78; }
+  /* Device: real capture inside a drawn bezel; bottom bleeds off the canvas. */
+  .device {
+    position:absolute; left:50%; transform:translateX(-50%);
+    top:60vw; width:80vw; aspect-ratio: 1206 / 2622;
+    padding:2.4vw; border-radius:12.5vw;
+    background:#111; box-shadow: 0 0 0 0.45vw #3a3a3c, 0 3vw 7vw rgba(0,0,0,.28);
+  }
+  .screen { width:100%; height:100%; border-radius:10.2vw; overflow:hidden; position:relative; background:#fff; }
+  .screen img { width:100%; height:100%; display:block; }
+  .island { position:absolute; top:2.3vw; left:50%; transform:translateX(-50%); width:22vw; height:6.4vw; border-radius:3.2vw; background:#000; }
+</style>
+</head>
+<body>
+  <div class="brand"><img id="icon" alt=""><span>MannerPath</span></div>
+  <div class="copy"><h1 id="h"></h1><p id="s"></p></div>
+  <div class="device"><div class="screen"><img id="shot" alt=""><div class="island"></div></div></div>
+<script>
+  // Copy must describe what the captured screen actually shows (no invented features or data).
+  const slides = {
+    1: ["喫煙できる場所を、\n地図ですぐに。", "公的機関や施設の公開情報をもとに掲載", "01-map.jpeg"],
+    2: ["行き先の近くも、\n事前にチェック。", "Appleマップで目的地を検索", "02-search.jpeg"],
+    3: ["近くの場所が、\nひと目でわかる。", "距離・方角・利用条件を一覧で", "03-list.jpeg"],
+    4: ["出典まで、\nきちんと確認。", "出典とライセンスを明示しています", "04-source.jpeg"],
+    5: ["条件を確かめて、\nそのまま案内へ。", "位置の精度や利用条件を確認してから", "05-maps.jpeg"],
+  };
+  const q = new URLSearchParams(location.search);
+  const [h, s, file] = slides[q.get("n") || "1"];
+  document.getElementById("h").textContent = h;
+  document.getElementById("s").textContent = s;
+  document.getElementById("shot").src = q.get("src").replace(/\/?$/, "/") + file;
+  document.getElementById("icon").src = q.get("icon");
+</script>
+</body>
+</html>
