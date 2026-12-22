@@ -5,13 +5,19 @@ app screen: the template adds the brand background, headline and a CSS device be
 
 ## Regenerate
 
-1. Capture the five screens (see `../README.md`, `StoreScreenshotCaptureUITests`) and name them
-   `01-map.jpeg 02-search.jpeg 03-list.jpeg 04-source.jpeg 05-maps.jpeg` (1206 × 2622).
-2. `./render.sh <capture folder> <output folder>` (needs Google Chrome in /Applications).
-   It writes `1320x2868/` (6.9-inch, optional large set) and `1206x2622/` (6.3-inch, required medium set),
-   JPEG without alpha, and fails on any size mismatch. Both sizes come from the same layout; the app screen is
-   only ever scaled down inside the bezel.
-3. Check the copy against what each capture actually shows before upload. Edit headlines in `template.html`.
+1. Put real captures in one folder:
+   - `01-map.jpeg`, `03-list.jpeg`, `05-maps.jpeg`: iPhone Release build, production data (1206 × 2622,
+     `StoreScreenshotCaptureUITests`, see `../README.md`).
+   - `watch-01-nearby.png`: Apple Watch nearby list synced from iPhone (device screenshot).
+   - `widget-home.png`: iPhone Home Screen with the MannerPath widget (device screenshot, 1206 × 2622).
+2. `./render.sh <capture folder> <output folder>` (Google Chrome in /Applications; uses a throwaway profile).
+   A missing capture renders a labelled "撮影待ち" frame and is reported as `PLACEHOLDER`; never upload those.
+   Output: `1320x2868/` (6.9-inch, optional) and `1206x2622/` (6.3-inch, required), JPEG without alpha,
+   size-checked. App screens are only scaled down.
+3. Check each headline against what its capture shows; edit `slides` in `template.html`.
+
+Slides: 1 map · 2 destination list · 3 detail with directions · 4 Apple Watch · 5 widget.
+The Watch app has no search: its copy covers the synced nearby list, distance and direction only.
 
 ## Rules
 

@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <!--
   App Store marketing screenshot template. Rendered by render.sh with headless Chrome.
-  Query: ?n=<slide 1-5>&src=<folder of real app captures>&icon=<AppIcon.png path>
-  All sizes are in vw so one layout renders at 1320x2868 (6.9") and 1206x2622 (6.3") natively.
+  Query: ?n=<slide 1-5>&src=<folder of real captures>&icon=<AppIcon.png path>
+  Sizes are in vw so one layout renders natively at 1320x2868 (6.9") and 1206x2622 (6.3").
+  A slide whose real capture is missing shows a labelled placeholder: never a drawn or invented screen.
 -->
 <style>
   :root { --ink:#1b1b1d; --brand1:#ffd84a; --brand2:#ffb400; }
@@ -13,47 +14,84 @@
   html, body { width:100vw; height:100vh; overflow:hidden; }
   body {
     font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", -apple-system, sans-serif;
-    color: var(--ink);
+    color: var(--ink); position: relative;
     background: linear-gradient(165deg, var(--brand1) 0%, var(--brand2) 100%);
-    position: relative;
   }
+  body.alt { background: linear-gradient(165deg, #fff3c4 0%, var(--brand1) 100%); }
   .brand { position:absolute; top:7vw; left:0; right:0; display:flex; justify-content:center; align-items:center; gap:2.2vw; }
   .brand img { width:7.5vw; height:7.5vw; border-radius:1.7vw; box-shadow:0 0.4vw 1.2vw rgba(0,0,0,.12); }
   .brand span { font-weight:700; font-size:4.1vw; letter-spacing:.02em; }
-  .copy { position:absolute; top:20vw; left:7vw; right:7vw; text-align:center; }
+  .copy { position:absolute; top:20vw; left:6vw; right:6vw; text-align:center; }
   h1 { font-weight:800; font-size:8.6vw; line-height:1.32; letter-spacing:.01em; white-space:pre-line; }
   p  { margin-top:3.6vw; font-weight:600; font-size:4.2vw; line-height:1.5; opacity:.78; }
-  /* Device: real capture inside a drawn bezel; bottom bleeds off the canvas. */
-  .device {
-    position:absolute; left:50%; transform:translateX(-50%);
-    top:60vw; width:80vw; aspect-ratio: 1206 / 2622;
-    padding:2.4vw; border-radius:12.5vw;
-    background:#111; box-shadow: 0 0 0 0.45vw #3a3a3c, 0 3vw 7vw rgba(0,0,0,.28);
+  .phone {
+    position:absolute; left:50%; transform:translateX(-50%); top:60vw; width:80vw; aspect-ratio:1206/2622;
+    padding:2.4vw; border-radius:12.5vw; background:#111;
+    box-shadow:0 0 0 0.45vw #3a3a3c, 0 3vw 7vw rgba(0,0,0,.28);
   }
-  .screen { width:100%; height:100%; border-radius:10.2vw; overflow:hidden; position:relative; background:#fff; }
-  .screen img { width:100%; height:100%; display:block; }
-  .island { position:absolute; top:2.3vw; left:50%; transform:translateX(-50%); width:22vw; height:6.4vw; border-radius:3.2vw; background:#000; }
+  .phone .screen { width:100%; height:100%; border-radius:10.2vw; overflow:hidden; position:relative; background:#fff; }
+  .phone .island { position:absolute; top:2.3vw; left:50%; transform:translateX(-50%); width:22vw; height:6.4vw; border-radius:3.2vw; background:#000; }
+  .screen img { width:100%; height:100%; display:block; object-fit:cover; }
+  /* Apple Watch: case + band drawn around the real 416x496 capture. */
+  .watch { position:absolute; left:50%; transform:translateX(-50%); width:62vw; top:72vw; }
+  .band { width:64%; margin:0 auto; height:34vw; background:#2b2b2e; }
+  .band.top { border-radius:3vw 3vw 0 0; } .band.bottom { border-radius:0 0 3vw 3vw; }
+  .case { position:relative; background:#1a1a1c; border-radius:11vw; padding:3.2vw;
+          box-shadow:0 0 0 0.5vw #4a4a4e, 0 3vw 6vw rgba(0,0,0,.3); }
+  .case .screen { aspect-ratio:416/496; border-radius:8vw; overflow:hidden; background:#000; }
+  .crown { position:absolute; right:-2.4vw; top:24%; width:2.6vw; height:9vw; border-radius:1.2vw; background:#4a4a4e; }
+  .missing { width:100%; height:100%; display:flex; align-items:center; justify-content:center; text-align:center;
+             font-weight:700; font-size:3.4vw; line-height:1.6; color:#8a8a8e; background:#f2f2f7;
+             border:0.6vw dashed #c7c7cc; }
+  .case .missing { background:#1c1c1e; color:#8e8e93; border-color:#3a3a3c; }
 </style>
 </head>
 <body>
   <div class="brand"><img id="icon" alt=""><span>MannerPath</span></div>
   <div class="copy"><h1 id="h"></h1><p id="s"></p></div>
-  <div class="device"><div class="screen"><img id="shot" alt=""><div class="island"></div></div></div>
+  <div id="stage"></div>
 <script>
-  // Copy must describe what the captured screen actually shows (no invented features or data).
+  // Copy states only implemented behaviour (checked against the app, Watch and widget code).
+  // layout: phone (app screen) | watch (Watch capture) | widget (iPhone Home Screen capture with the widget)
   const slides = {
-    1: ["喫煙できる場所を、\n地図ですぐに。", "公的機関や施設の公開情報をもとに掲載", "01-map.jpeg"],
-    2: ["行き先の近くも、\n事前にチェック。", "Appleマップで目的地を検索", "02-search.jpeg"],
-    3: ["近くの場所が、\nひと目でわかる。", "距離・方角・利用条件を一覧で", "03-list.jpeg"],
-    4: ["出典まで、\nきちんと確認。", "出典とライセンスを明示しています", "04-source.jpeg"],
-    5: ["条件を確かめて、\nそのまま案内へ。", "位置の精度や利用条件を確認してから", "05-maps.jpeg"],
+    1: { h:"喫煙所探しを、\nもっとスマートに。", s:"近くの喫煙所を、地図でまとめて確認", layout:"phone", files:["01-map.jpeg"] },
+    2: { h:"出かける前に、\n行き先の近くを。", s:"目的地を検索して、周辺の場所を一覧に", layout:"phone", files:["03-list.jpeg"] },
+    3: { h:"見つけた場所へ、\nすぐに案内。", s:"Appleマップで、そのまま経路案内", layout:"phone", files:["05-maps.jpeg"] },
+    4: { h:"手首で、近くの\n喫煙所をチェック。", s:"Apple Watchで距離と方角をひと目で", layout:"watch", files:["watch-01-nearby.png"] },
+    5: { h:"アプリを開かず、\n近くの喫煙所を。", s:"ホーム画面とロック画面のウィジェットに対応", layout:"widget", files:["widget-home.png"] },
   };
   const q = new URLSearchParams(location.search);
-  const [h, s, file] = slides[q.get("n") || "1"];
-  document.getElementById("h").textContent = h;
-  document.getElementById("s").textContent = s;
-  document.getElementById("shot").src = q.get("src").replace(/\/?$/, "/") + file;
+  const slide = slides[q.get("n") || "1"];
+  const src = q.get("src").replace(/\/?$/, "/");
+  document.getElementById("h").textContent = slide.h;
+  document.getElementById("s").textContent = slide.s;
   document.getElementById("icon").src = q.get("icon");
+
+  // Real capture or an explicit "capture pending" placeholder; the render script reports placeholders.
+  function shot(file, label) {
+    const img = new Image();
+    img.onerror = () => { const d = document.createElement("div"); d.className = "missing";
+      d.textContent = label + "\n（実機画面・撮影待ち）"; d.style.whiteSpace = "pre-line";
+      img.replaceWith(d); };
+    img.src = src + file;
+    return img;
+  }
+  function phone(file) {
+    const p = document.createElement("div"); p.className = "phone";
+    const sc = document.createElement("div"); sc.className = "screen";
+    sc.append(shot(file, "iPhone"));
+    const isl = document.createElement("div"); isl.className = "island"; sc.append(isl);
+    p.append(sc); return p;
+  }
+  function watch(file) {
+    const w = document.createElement("div"); w.className = "watch";
+    w.innerHTML = '<div class="band top"></div><div class="case"><div class="screen"></div><div class="crown"></div></div><div class="band bottom"></div>';
+    w.querySelector(".screen").append(shot(file, "Apple Watch"));
+    return w;
+  }
+  const stage = document.getElementById("stage");
+  if (slide.layout === "watch") { document.body.classList.add("alt"); stage.append(watch(slide.files[0])); }
+  else stage.append(phone(slide.files[0]));
 </script>
 </body>
 </html>
