@@ -55,6 +55,19 @@ Location and local time were not recorded.
 
 No §4 row changes result from this run.
 
+Observed by the maintainer, reported 2026-12-22. Build: **TestFlight 1.0 (8)** (archive from `main` `5611196`,
+uploaded 2026-12-21 through Xcode Organizer with cloud-managed Apple Distribution signing; distribution
+entitlements in the export log: App Attest `production`, `get-task-allow` 0). Kept as the v1.0 release candidate.
+
+| Observation | Row |
+| --- | --- |
+| iPhone: every behavior the maintainer checked worked; the steps were not itemised | none (no row-level PASS) |
+| No 「喫煙所を追加」 or other report entry is shown | R1 (as reported; individual screens not itemised) |
+| Widget: no problem in the range used; families and update/tap steps not itemised | none (B2b not itemised) |
+| Apple Watch: not checked (device not at hand); Watch store screenshots not taken | W1–W10, A1W stay open |
+
+No §4 row is marked PASS from this report except the R1 observation above.
+
 ## 1. Target inventory (from `xcodebuild -showBuildSettings`, Debug and Release identical unless noted)
 
 | Target | Bundle ID | Min OS | Family | Entitlements (source) | Signing |

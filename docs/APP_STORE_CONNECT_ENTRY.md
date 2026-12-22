@@ -124,6 +124,8 @@ Apple 定義（[App privacy details](https://developer.apple.com/app-store/app-p
 | 写真・クラッシュ・その他のユーザーコンテンツ | **申告しない** | 機能が無効、または SDK が無い |
 | トラッキング | **いいえ** | 広告・データブローカーへの提供なし |
 
+**決定（2026-12-22、v1.0 build 8）**：保守案を採用。おおよその位置情報とその他の診断データを「ユーザーに関連付けられない・トラッキングなし・アプリの機能」で申告する。
+
 **保守案**：Logpush ジョブ 0 件、または基盤側の保持が無いことを証明できないことを重く見る場合は、**おおよその位置情報**と
 **その他の診断データ**を加える（リンク、トラッキングなし、アプリの機能）。基盤側の保持が問題になるのはこの 2 項目だけで、ほかの項目はどちらの案でも変わらない。
 
@@ -207,7 +209,7 @@ Workers のログは Cloudflare の公開仕様で最長 7 日、事業者側の
 | Keywords | `喫煙所,灰皿設置,指定場所,利用条件,徒歩案内,位置情報` (74 bytes; limit 100) | CONFIRMED |
 | Support URL | `https://kounishiyuuki.github.io/MannerPath/support/` | CONFIRMED (live, #177/#179) |
 | Marketing URL | leave blank | CONFIRMED |
-| Copyright | candidate `2026 MannerPath 運営` (ASC adds ©) | MAINTAINER confirms the legal rights holder |
+| Copyright | `2026 KONISHI YUKI` (ASC adds ©) | CONFIRMED by the maintainer 2026-12-22 |
 | Build | the processed release build | BLOCKED-DEVELOPER-PROGRAM |
 | Screenshots | §6 | partly BLOCKED (see §6) |
 | Sign-in required | **No** (there are no accounts) | CONFIRMED |
@@ -242,8 +244,8 @@ still a device gate (§7); keep the widget bullet only if that check passes.
 
 ## 4. Age Rating questionnaire answers
 
-**Historical reports-off proposal only.** Text-report-enabled v1.0 requires the maintainer to reassess UGC,
-moderation safeguards and the current questionnaire before entry. The No answer below is not approved for that release.
+**Applies to v1.0 build 8 (reports compiled off, ADR-0022).** A later report-enabled build must reassess UGC,
+moderation safeguards and the questionnaire before entry.
 
 | Question | Answer |
 | --- | --- |
