@@ -1,5 +1,5 @@
 {
-  "_comment": "Lane 2 / Codex independent technical safety review of these exact 11 migration files. Decisions, evidence, baseline and recovery conditions: docs/release/PRODUCTION_MIGRATION_REVIEW_2026-11-06.md. This is not authorization to write production, deploy a Worker, enable intake or incur costs; those require a separate operator decision. The preflight must not generate or extend this approval list.",
+  "_comment": "Lane 2 / Codex independent technical safety review of these exact 14 migration files. The first 11: docs/release/PRODUCTION_MIGRATION_REVIEW_2026-11-06.md. REPORTS_DB 0012, DB 0034 and DB 0035 (2026-12-24): docs/release/V1_1_LAUNCH_PREP.md §6 and Issue #490. This is not authorization to write production, deploy a Worker, enable intake or incur costs; those require a separate operator decision. The preflight must not generate or extend this approval list.",
   "reviews": [
     {
       "database": "DB",
@@ -75,6 +75,27 @@
       "database": "REPORTS_DB",
       "name": "0011_new_spot_independent_evidence.sql",
       "sha256": "350f429b643e2d01c32ddef9dc52460babc504f7baab257cf557a0ec65ec28f9",
+      "verdict": "approved",
+      "reviewedBy": "lane2"
+    },
+    {
+      "database": "REPORTS_DB",
+      "name": "0012_report_corrections.sql",
+      "sha256": "e48c7c88145d14056e2f2238694138631836ae101e1aefc898c484a200d8546b",
+      "verdict": "approved",
+      "reviewedBy": "lane2"
+    },
+    {
+      "database": "DB",
+      "name": "0034_community_reviewed_name.sql",
+      "sha256": "49d793d89614686474930e986048a67fbcfcd14802d135803de46676027b1e6a",
+      "verdict": "approved",
+      "reviewedBy": "lane2"
+    },
+    {
+      "database": "DB",
+      "name": "0035_operator_spot_holds.sql",
+      "sha256": "ff65f6c73430ca062931fba0863b795a52c3910c94a2852dcb87c1f99ab21da6",
       "verdict": "approved",
       "reviewedBy": "lane2"
     }

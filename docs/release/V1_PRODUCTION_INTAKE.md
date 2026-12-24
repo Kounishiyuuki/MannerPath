@@ -97,7 +97,7 @@ CPU の余裕と `CHALLENGE_RATE_LIMITER` の 429 は**未検証**（staging の
 
 1. 読み取りで状態を確認し、`--stage before-db`。Lane 2 の migration レビュー（§5）がそろうまで `FAIL`。
 2. D1 Time Travel の位置を控える（Free は7日間）。
-3. REPORTS_DB 0004〜0011 と DB 0031〜0033 を適用し、`--stage after-db`。
+3. REPORTS_DB 0004〜0012 と DB 0031〜0035 を適用し、`--stage after-db`。
 4. peppers を対話で設定し、デプロイし、`--stage after-deploy`。App ID なしなので受付は閉じたまま。
 5. 規約が承認されている場合だけ：App ID を設定し、`REPORT_REGISTRATION=enabled` でデプロイし、`--stage after-intake`。
 
@@ -142,7 +142,7 @@ POST を一切送らない（開いた Worker は challenge を保存しうる�
 
 | 段階 | 確かめること |
 | --- | --- |
-| `before-db` | **両 DB** の未適用が、想定の一覧（REPORTS_DB 0004〜0011、DB 0031〜0033）と完全に一致。Lane 2 の記録が同じ一覧を1件ずつ承認し、bytes の SHA-256 が一致。未適用なし・記録なしは想定の状態とみなさない。受付は閉じている |
+| `before-db` | **両 DB** の未適用が、想定の一覧（REPORTS_DB 0004〜0012、DB 0031〜0035。0012・0034・0035 は 2026-12-24 に追加レビュー、#490）と完全に一致。Lane 2 の記録が同じ一覧を1件ずつ承認し、bytes の SHA-256 が一致。未適用なし・記録なしは想定の状態とみなさない。受付は閉じている |
 | `after-db` | 両 DB に未適用なし。受付は閉じている |
 | `after-deploy` | readiness 200、report schema 3、写真 503 `photoEvidenceDisabled`、規約の版が一致、peppers あり。App ID なし・`available:false` |
 | `after-intake` | **規約が草案または公開権利なしなら必ず FAIL**。App ID あり・`available:true`、上記の Worker の項目（写真の POST を除く）。**新しい鍵の登録が開いたことは読み取りでは示せない**（`available:true` は `paused` でも成り立つ）ので、別に承認された canary までは `UNVERIFIED` |

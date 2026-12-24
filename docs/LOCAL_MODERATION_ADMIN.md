@@ -165,6 +165,23 @@ then use the existing gated promotion procedure. Consult the command documentati
 The community activation/legal decision remains required. No direct canonical D1 INSERT is allowed.
 Raw photos, submitter information and private notes never belong in the artifact or public tiles.
 
+## Unpublishing one place, and early deletion (ADR-0024)
+
+For a published user-report place that turns out wrong, infringing or carrying personal information (report terms §8):
+
+```sh
+# services/api — local canonical DB; the reason is one of inaccurate|rightsInfringement|personalInformation|other
+npm run reports:moderate -- spot-hold <spotId> personalInformation <運営者名> "$(uuidgen)" <spotId>
+npm run reports:moderate -- spot-holds                       # who held what, why and when
+# then the existing promotion carries the removal to staging/production (docs/OPERATIONS.md)
+npm run reports:moderate -- spot-lift <spotId> <holdのoperationId> correctedAndReviewed <運営者名>   # republish after review
+```
+
+The spot id is typed twice on purpose. Re-running with the same operation id is a no-op; official-source places are
+refused (use `source:hold`). For a deletion request that must be honoured before the 90-day schedule, run the same
+minimization now for one report (against the production report store, with the usual remote flags):
+`npm run reports:moderate -- redact-report <reportId> <reportId>`. Record who ran it in the support record.
+
 ## Safety and validation
 
 The server binds only `127.0.0.1`, checks peer/Host/Origin, requires a same-site HttpOnly login cookie

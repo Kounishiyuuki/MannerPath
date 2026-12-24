@@ -12,6 +12,8 @@ const reviewedFiles = {
     "0031_derived_coordinate_evidence_guards.sql",
     "0032_location_precision_v2.sql",
     "0033_spot_evidence_holds.sql",
+    "0034_community_reviewed_name.sql",
+    "0035_operator_spot_holds.sql",
   ],
   REPORTS_DB: [
     "0004_report_idempotency.sql",
@@ -22,11 +24,12 @@ const reviewedFiles = {
     "0009_new_spot_photo_gate.sql",
     "0010_new_spot_photo_erasure_window.sql",
     "0011_new_spot_independent_evidence.sql",
+    "0012_report_corrections.sql",
   ],
 } as const;
 const artifact = JSON.parse(readFileSync(new URL("../release/production-migration-review.json", import.meta.url), "utf8"));
 
-test("Lane 2's committed decisions cover only the eleven independently reviewed migration files", () => {
+test("Lane 2's committed decisions cover only the fourteen independently reviewed migration files", () => {
   assert.ok(Array.isArray(artifact.reviews));
   const actual = artifact.reviews.map((r: { database: string; name: string }) => `${r.database}/${r.name}`);
   const expected = Object.entries(reviewedFiles).flatMap(([database, names]) => names.map((name) => `${database}/${name}`));

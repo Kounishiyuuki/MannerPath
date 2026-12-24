@@ -180,3 +180,19 @@ test("a correction without a name never publishes the reporter's facility name",
   assert.equal(one(s.data, "SELECT name FROM spots WHERE spot_id = ?", (result as any).spotId).name, null);
   assert.equal(one(s.data, "SELECT count(*) AS n FROM source_records WHERE raw_values_json LIKE '%駅の東口%'").n, 0);
 });
+
+test("a deletion request before the 90-day schedule: the same minimization, now, for one report only", async () => {
+  const { redactReportNow } = await import("../src/reports/retention.ts");
+  const { reports: db } = stores();
+  const id = await pending(db);
+  const untouched = await pending(db);
+  await applyAdminCorrection(db, await correction(db, id), RECEIVED);
+  assert.deepEqual(await redactReportNow(db, id, { now: RECEIVED }), { status: "redacted" });
+  const r = one(db, "SELECT note, proposed_latitude, claim_host_name, submitter_hash, redacted_at FROM reports WHERE report_id = ?", id);
+  assert.deepEqual([r.note, r.proposed_latitude, r.claim_host_name, r.submitter_hash, r.redacted_at], [null, null, null, null, isoSeconds(RECEIVED)]);
+  const c = one(db, "SELECT display_name, latitude, corrected_by, cleared_at FROM report_corrections WHERE report_id = ?", id);
+  assert.deepEqual([c.display_name, c.latitude, c.corrected_by, c.cleared_at], [null, null, "operator", isoSeconds(RECEIVED)], "corrections are minimized too");
+  assert.equal(one(db, "SELECT redacted_at FROM reports WHERE report_id = ?", untouched).redacted_at, null, "other reports are untouched");
+  assert.deepEqual(await redactReportNow(db, id, { now: RECEIVED }), { status: "alreadyRedacted" });
+  await assert.rejects(redactReportNow(db, "rp_00000000000000000000000000", { now: RECEIVED }), /no report/);
+});
