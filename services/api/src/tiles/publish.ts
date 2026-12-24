@@ -126,6 +126,8 @@ export interface PendingEvidenceHolds {
   holding?: ReadonlySet<string>;
   /** The source whose active holds the caller clears in the same batch: its spots are candidates again. */
   clearingSourceId?: string;
+  /** The spot whose active operator hold (0035) the caller lifts in the same batch: a candidate again. */
+  liftingSpotId?: string;
 }
 
 /** Every tile write of a publish, not yet written. `statements` is empty when no tile changed. */
@@ -164,12 +166,14 @@ export async function planTilePublication(db: Db, opts: { now: string; pending?:
        -- A reviewed source-evidence hold (0033, ADR-0018 §5): the first-party page no longer shows the fact.
        -- source_id is NOT NULL, so with no source being cleared (NULL bind) every active hold applies.
        AND s.spot_id NOT IN (SELECT spot_id FROM spot_evidence_holds WHERE cleared_at IS NULL AND source_id IS NOT ?)
+       -- The operator's per-spot hold of a community spot (0035, ADR-0024); the spot being lifted (if any) is not held.
+       AND s.spot_id NOT IN (SELECT spot_id FROM operator_spot_holds WHERE lifted_at IS NULL AND spot_id IS NOT ?)
        -- A survivor held by an unresolved cross-source merge conflict (0019) is not a candidate.
        AND s.spot_id NOT IN (SELECT spot_id FROM cross_source_publication_blocks)
        AND rel.status = 'applied'
        AND NOT EXISTS (SELECT 1 FROM pending_relocation_applications x WHERE x.spot_id = s.spot_id)
      ORDER BY s.spot_id`,
-  ).bind(opts.pending?.clearingSourceId ?? null).all<CandidateRow>();
+  ).bind(opts.pending?.clearingSourceId ?? null, opts.pending?.liftingSpotId ?? null).all<CandidateRow>();
 
   const excluded = new Map<string, { sourceId: string; publicationStatus: string; spotCount: number }>();
   const tiles = new Map<string, { z: number; x: number; y: number; rows: CandidateRow[] }>();

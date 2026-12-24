@@ -21,6 +21,7 @@
 // REPORTS_DB — moderation:
 //   list [state] | decide <reportId> <state> <decidedBy> [reason] | queue <reportId> <queued|discarded>
 //   triage [state] [category,...] [flag] | triage-summary | evidence | corrections | duplicates | summary | retain
+//   redact-report <reportId> <reportId again>        # report terms §8: the 90-day minimization now, for one report
 // REPORTS_DB — App Attest keys (permanent, append-only; docs/OPERATIONS.md "Revoke an App Attest key"):
 //   revoke-key <keyId> <compromised|abuse|maintainerRequest> | revocations
 // REPORTS_DB — review (independence is judged here, where the submitter keys exist):
@@ -38,6 +39,11 @@
 //   import <artifact.json>...                                             # imported | alreadyImported | conflict | stale | refused
 //   artifacts | relocations
 //   apply ca_... | withdraw ca_...
+// DB (local canonical) — the operator's per-spot unpublication of a community spot (ADR-0024, report terms §8):
+//   spot-hold <spotId> <inaccurate|rightsInfringement|personalInformation|other> <heldBy> <operationId> <spotId again>
+//   spot-lift <spotId> <correctedAndReviewed|heldInError> <liftedBy> | spot-holds
+//   Then promotion (docs/OPERATIONS.md) carries the change to staging/production. Holds never travel; a held spot
+//   is simply absent from every bundle, and no re-import or re-apply publishes it again before an explicit lift.
 //   effects | effect-apply ce_... | effect-hold ce_... | effect-lift ce_... <liftedBy> | effect-withdraw ce_...
 //   upgrade ce_... <decidedBy>
 //   absence-apply cn_... | absence-hold cn_... | absence-lift cn_... <liftedBy> | absence-withdraw cn_...
@@ -54,7 +60,11 @@ import {
   moderationPipelineSummary, recordModerationDecision, setReconciliationState,
 } from "../src/reports/moderation.ts";
 import { photoEvidenceStrength, moderateEvidencePhoto, PHOTO_DECISION_REASONS, type PhotoDecisionReason } from "../src/reports/photos.ts";
-import { applyReportRetention, runReportRetention } from "../src/reports/retention.ts";
+import { applyReportRetention, redactReportNow, runReportRetention } from "../src/reports/retention.ts";
+import {
+  OPERATOR_HOLD_REASONS, OPERATOR_LIFT_BASES, type OperatorHoldReason, type OperatorLiftBasis, holdCommunitySpot,
+  liftCommunitySpotHold, listOperatorHolds,
+} from "../src/pipeline/operator-hold.ts";
 import { REVOCATION_REASONS, type RevocationReason, listRevocations, revokeKey } from "../src/attest/revocation.ts";
 import { publishAcceptedNewSpots } from "../src/pipeline/publish-accepted.ts";
 import { type ModerationTarget, moderationTarget, targetBanner } from "../src/reports/moderation-target.ts";
@@ -196,6 +206,23 @@ try {
     const [applicationId] = args;
     if (!applicationId) throw new Error("usage: apply <applicationId>");
     console.log("apply", applicationId, await applyCommunityApplication(data, applicationId, { now }));
+  } else if (command === "redact-report") {
+    const [reportId, again] = args;
+    if (!reportId || again !== reportId) throw new Error("usage: redact-report <reportId> <reportId again> (the id twice, to confirm)");
+    json({ reportId, ...(await redactReportNow(reports, reportId, { now })) });
+  } else if (command === "spot-hold") {
+    const [spotId, reason, heldBy, operationId, again] = args;
+    if (!spotId || !reason || !heldBy || !operationId || again !== spotId) {
+      throw new Error(`usage: spot-hold <spotId> <${OPERATOR_HOLD_REASONS.join("|")}> <heldBy> <operationId> <spotId again>`);
+    }
+    json(await holdCommunitySpot(data, { spotId, reason: reason as OperatorHoldReason, heldBy, operationId, now }));
+    console.error("next: promotion (docs/OPERATIONS.md) removes the spot from staging/production; this step changed only the local canonical DB");
+  } else if (command === "spot-lift") {
+    const [spotId, basis, liftedBy] = args;
+    if (!spotId || !basis || !liftedBy) throw new Error(`usage: spot-lift <spotId> <${OPERATOR_LIFT_BASES.join("|")}> <liftedBy>`);
+    json(await liftCommunitySpotHold(data, { spotId, basis: basis as OperatorLiftBasis, liftedBy, now }));
+  } else if (command === "spot-holds") {
+    json(await listOperatorHolds(data));
   } else if (command === "withdraw") {
     const [applicationId] = args;
     if (!applicationId) throw new Error("usage: withdraw <applicationId>");

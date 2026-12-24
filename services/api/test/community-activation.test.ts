@@ -299,3 +299,57 @@ test("simulated activation: negatives, correction, relocation candidate and abse
   await publishTiles(db, { now: isoSeconds(APPLY) });
   assert.ok(published(db, spotId), "an absence candidate alone deletes and hides nothing");
 });
+
+test("operator spot hold (ADR-0024): one community spot leaves publication and promotion, stays out on every re-run, and only a lift restores it", async () => {
+  const { holdCommunitySpot, liftCommunitySpotHold, listOperatorHolds } = await import("../src/pipeline/operator-hold.ts");
+  const db = new SqliteD1();
+  await importAllReviewedSources(db, isoSeconds(RECEIVED));
+  await publishTiles(db, { now: isoSeconds(RECEIVED) });
+  const officialBefore = officialPublished(db);
+  const target = await newSpot(db, HASHES[0], HERE, "H");
+  const other = await newSpot(db, HASHES[1], { latitude: 35.69501, longitude: 139.70501 }, "K");
+  applyDecisionToRows(db, SIM_APPROVED);
+  await publishTiles(db, { now: isoSeconds(APPLY) });
+  assert.ok(published(db, target.spotId) && published(db, other.spotId));
+
+  const operationId = "op-hold-0001";
+  await assert.rejects(holdCommunitySpot(db, { spotId: officialBefore[0], reason: "inaccurate", heldBy: "operator", operationId, now: APPLY }),
+    /not a user-report spot/, "official data is never held here");
+  const held = await holdCommunitySpot(db, { spotId: target.spotId, reason: "personalInformation", heldBy: "operator", operationId, now: APPLY });
+  assert.equal(held.status, "held");
+  assert.equal(published(db, target.spotId), false, "the held spot leaves every tile");
+  assert.ok(published(db, other.spotId), "another community spot is untouched");
+  assert.deepEqual(officialPublished(db), officialBefore, "official spots are untouched");
+  assert.equal((await app.request(`/v1/spots/${target.spotId}`, {}, { DB: db } as any)).status, 404, "the API no longer serves it");
+  assert.deepEqual((await listOperatorHolds(db)).map((h) => [h.spot_id, h.reason, h.held_by, h.held_at, h.lifted_at]),
+    [[target.spotId, "personalInformation", "operator", isoSeconds(APPLY), null]], "reason, target, operator and time are recorded");
+
+  // Idempotent retry; misuse refused.
+  assert.equal((await holdCommunitySpot(db, { spotId: target.spotId, reason: "personalInformation", heldBy: "operator", operationId, now: APPLY })).status, "alreadyApplied");
+  await assert.rejects(holdCommunitySpot(db, { spotId: other.spotId, reason: "inaccurate", heldBy: "operator", operationId, now: APPLY }), /already held sp_/);
+  await assert.rejects(holdCommunitySpot(db, { spotId: target.spotId, reason: "inaccurate", heldBy: "operator", operationId: "op-hold-0002", now: APPLY }), /already held/);
+
+  // No re-run publishes it again: a republish, a re-apply of its application, a direct membership insert.
+  await publishTiles(db, { now: isoSeconds(APPLY) });
+  assert.equal(published(db, target.spotId), false);
+  const applicationId = one(db, "SELECT application_id FROM community_reconciliation_applications WHERE location_report_id = ?", target.reportId).application_id;
+  assert.equal((await applyCommunityApplication(db, applicationId, { now: APPLY })).status, "alreadyApplied");
+  assert.equal(published(db, target.spotId), false);
+  assert.throws(() => db.raw.prepare("INSERT INTO tile_snapshot_spots (spot_id, tile_id) SELECT spot_id, tile_id FROM spots WHERE spot_id = ?").run(target.spotId),
+    /held by the operator|NOT NULL|constraint/);
+  assert.throws(() => db.raw.prepare("DELETE FROM operator_spot_holds").run(), /never deleted/);
+
+  // Promotion carries the held state: the spot is absent from the bundle and from a fresh target.
+  const bundle = await buildMultiSourcePromotionBundle(db, { registry: simRegistry(SIM_APPROVED) });
+  assert.ok(!bundle.sql.includes(target.spotId) && bundle.sql.includes(other.spotId));
+  const promoted = new SqliteD1(migratedSqlite());
+  applyPromotionBundle(promoted.raw, bundle.sql);
+  assert.ok(!published(promoted, target.spotId) && published(promoted, other.spotId));
+  assert.deepEqual(officialPublished(promoted), officialBefore);
+
+  // The lift restores it; a second lift writes nothing.
+  assert.equal((await liftCommunitySpotHold(db, { spotId: target.spotId, basis: "correctedAndReviewed", liftedBy: "operator", now: APPLY })).status, "lifted");
+  assert.ok(published(db, target.spotId));
+  assert.equal((await liftCommunitySpotHold(db, { spotId: target.spotId, basis: "heldInError", liftedBy: "operator", now: APPLY })).status, "notHeld");
+  assert.ok((await buildMultiSourcePromotionBundle(db, { registry: simRegistry(SIM_APPROVED) })).sql.includes(target.spotId));
+});
