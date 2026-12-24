@@ -79,6 +79,7 @@ struct ReportAutoRetryTests {
                                 attestedClient: client, authorizer: authorizer, retryPolicy: policy)
         await model.refreshAvailability()
         model.startNewSpot(pin: ReportCoordinate(latitude: 35.71123, longitude: 139.77378))
+        model.nameAndKind()
         model.setTermsAccepted(true)
         return model
     }

@@ -85,6 +85,7 @@ struct ReportNewPlaceWithoutPhotosTests {
 
     private func readyNewPlace(_ model: ReportModel) {
         model.startNewSpot(pin: pin)
+        model.nameAndKind()
         model.setTermsAccepted(true)
     }
 
@@ -240,6 +241,7 @@ struct ReportNewPlaceWithoutPhotosTests {
             let reports = PhotolessReports()
             let model = await launch(reports: reports)
             model.startNewSpot(pin: ReportCoordinate(latitude: lat, longitude: lon))
+            model.nameAndKind()
             model.setTermsAccepted(true)
             await model.submit()
             let payload = try #require(await reports.sent().first, "\(lat),\(lon) is allowed")
@@ -254,6 +256,7 @@ struct ReportNewPlaceWithoutPhotosTests {
             let reports = PhotolessReports()
             let model = await launch(reports: reports)
             model.startNewSpot(pin: ReportCoordinate(latitude: lat, longitude: lon))
+            model.nameAndKind()
             model.setTermsAccepted(true)
             await model.submit()
             #expect(await reports.sent().isEmpty, "\(lat),\(lon) is refused before sending")
@@ -266,6 +269,7 @@ struct ReportNewPlaceWithoutPhotosTests {
         let reports = PhotolessReports(), authorizer = PhotolessAuthorizer()
         let model = await launch(reports: reports, authorizer: authorizer)
         model.startNewSpot(pin: ReportCoordinate(latitude: 51.5, longitude: -0.12))
+        model.nameAndKind()
         model.setTermsAccepted(true)
         let message = String(localized: "Places outside Japan can't be reported. Move the pin to a place in Japan.")
         #expect(model.submissionReadinessMessage == message)
@@ -322,6 +326,7 @@ struct ReportNewPlaceWithoutPhotosTests {
                 #expect(model.photoFollowUp == nil && !model.hasPendingPhotoFollowUp && !model.canResumePhotos)
                 #expect(model.canStartReport, "the old photo state does not block a new place")
                 model.startNewSpot(pin: pin)
+                model.nameAndKind()
                 model.setTermsAccepted(true)
                 #expect(model.submissionReadinessMessage == nil, "no photo is asked for")
                 #expect(!model.ambiguousRetryNeedsPhotos)
@@ -333,5 +338,14 @@ struct ReportNewPlaceWithoutPhotosTests {
         // When photo intake is open again, the earlier report waits for its photos as before.
         let reopened = await relaunch(photoIntake: true, policy: photoBuild)
         #expect(reopened.hasPendingPhotoFollowUp && !reopened.canStartReport)
+    }
+}
+
+extension ReportModel {
+    /// The two required answers of a new place (v1.1 (10)); tests here exercise everything after them.
+    func nameAndKind() {
+        guard var draft else { return }
+        draft.claim = ReportClaim(spotType: "ashtray", hostName: "駅東口の喫煙所")
+        saveDraft(draft)
     }
 }

@@ -85,7 +85,8 @@ nonisolated enum ReportTerms {
 }
 
 /// What a new-spot report states about the place (ADR-0012, docs/API.md `claim`). Values are wire strings; `nil`
-/// means "not stated". The place type is the one required answer: a shop or café alone is not a smoking place.
+/// means "not stated". A new place needs a chosen type ("unknown" is the unanswered state, never sent) and a name that
+/// identifies it, which may be informal ("○○駅東口の喫煙所"). A shop or café alone is not a smoking place.
 nonisolated struct ReportClaim: Codable, Equatable, Sendable {
     var spotType: String = "unknown"
     var spotSubtype: String? = nil
@@ -99,6 +100,9 @@ nonisolated struct ReportClaim: Codable, Equatable, Sendable {
     var hoursNote: String? = nil
 
     static let hostNameMaxLength = 80
+
+    /// A name of only spaces does not identify a place; the server applies the same rule.
+    var hasPlaceName: Bool { !(hostName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     static let hoursNoteMaxLength = 120
 }
 
@@ -222,6 +226,7 @@ nonisolated enum ReportValidationError: Error, Equatable, Sendable {
     case missingSpotID, unexpectedSpotID, missingProposedLocation, unexpectedProposedLocation
     case invalidCoordinate, outsideServiceArea, invalidObservedDay, emptyNote, noteTooLong, bodyTooLarge, termsNotAccepted
     case unexpectedClaim, invalidClaim, unsupportedReportType, invalidCorrection
+    case missingPlaceName, missingSpotType
     case invalidIdempotencyKey
 }
 
@@ -285,7 +290,12 @@ nonisolated struct ReportRequest: Encodable, Sendable {
         }
         // The claim travels only on a new-spot report, and only to a deployment that accepts it.
         if draft.claim != nil && draft.type != .missing { throw ReportValidationError.unexpectedClaim }
-        if let claim = draft.claim, limits.acceptsNewSpotClaim, !isValid(claim) { throw ReportValidationError.invalidClaim }
+        if draft.type == .missing, limits.acceptsNewSpotClaim {
+            // A new place always says what it is and what it is called (services/api/src/reports/dto.ts NewSpotClaim).
+            guard let claim = draft.claim, claim.spotType != "unknown" else { throw ReportValidationError.missingSpotType }
+            guard claim.hasPlaceName else { throw ReportValidationError.missingPlaceName }
+            guard isValid(claim) else { throw ReportValidationError.invalidClaim }
+        }
         if draft.type.isExistingSpotFinding && !limits.acceptsExistingSpotFindings { throw ReportValidationError.unsupportedReportType }
         // A correction travels only on its own report type, only to a deployment that accepts it; to an older one the
         // report goes without it (the note can still say it).

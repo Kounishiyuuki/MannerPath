@@ -164,6 +164,19 @@ struct MultiConfidenceTests {
         var bad = draft
         bad.claim?.accessDetail = "ticketedUsersOnly"
         #expect(throws: ReportValidationError.invalidClaim) { try ReportRequest.encoded(draft: bad, installId: UUID(), limits: current) }
+
+        // A new place needs a chosen type and a non-blank name; the server rejects the same drafts.
+        var noClaim = draft
+        noClaim.claim = nil
+        #expect(throws: ReportValidationError.missingSpotType) { try ReportRequest.encoded(draft: noClaim, installId: UUID(), limits: current) }
+        var unknownType = draft
+        unknownType.claim?.spotType = "unknown"
+        #expect(throws: ReportValidationError.missingSpotType) { try ReportRequest.encoded(draft: unknownType, installId: UUID(), limits: current) }
+        for blank in [nil, "", "   ", "\u{3000}\n"] {
+            var unnamed = draft
+            unnamed.claim?.hostName = blank
+            #expect(throws: ReportValidationError.missingPlaceName) { try ReportRequest.encoded(draft: unnamed, installId: UUID(), limits: current) }
+        }
         var wrongType = ReportDraft(type: .exists, spotId: "sp_01V64NN31G72E5KJJ5W22W1A1J")
         wrongType.claim = ReportClaim(spotType: "ashtray")
         #expect(throws: ReportValidationError.unexpectedClaim) { try ReportRequest.encoded(draft: wrongType, installId: UUID(), limits: current) }

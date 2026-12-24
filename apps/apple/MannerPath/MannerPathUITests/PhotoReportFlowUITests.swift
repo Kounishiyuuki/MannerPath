@@ -77,27 +77,35 @@ final class I_PhotoReportFlowUITests: MannerPathUITestCase {
         XCTFail("DIAG367 \(label): sheet not presented within 10 s; late=\(late) retap=\(retap)", file: file, line: line)
     }
 
-    func choosePinAndAgree() {
-        let choose = app.buttons["地図でピンを選ぶ"]
-        // At AX5 the button is ~155 pt tall, and scrolling up to it can stop with it partly above the Form, its centre
-        // behind the top bars (observed y=-6.7 and y=2.3 under a bar ending at 142): XCTest calls that hittable, but the
-        // tap lands on the bars and the picker never opens. Bring it fully below the bar in short drags, then tap once settled.
-        let bar = app.navigationBars["喫煙場所を追加"]
-        for _ in 0..<4 where bar.exists && choose.exists && choose.frame.minY < bar.frame.maxY {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.45)).press(forDuration: 0.05,
-                thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.65)))
-        }
-        waitUntilSettled(choose)
-        choose.tap()
-        XCTAssertTrue(app.navigationBars["提案するピンを選ぶ"].waitForExistence(timeout: 10))
-        app.buttons["地図の中心を使用"].tap()
-        let confirm = app.buttons["提案するピンを確定"]
-        scrollTo(confirm)
-        confirm.tap()
+    /// Step 1 → 2 → 3 of the add-a-place flow: use the map centre, give the two required answers, then agree.
+    func choosePinAndAgree(addingPhotos photos: Int = 0) {
+        let usePin = app.buttons["report.pin.confirm"]
+        XCTAssertTrue(usePin.waitForExistence(timeout: 10))
+        waitUntilSettled(usePin)
+        screenshot("add-place-step1-location")
+        usePin.tap()
+        let name = app.textFields["report.claim.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        let next = app.buttons["report.step.next"]
+        XCTAssertFalse(next.isEnabled, "name and kind are required before step 3")
+        name.tap()
+        name.typeText("駅東口の喫煙所")
+        app.buttons["完了"].firstMatch.tap()
+        let kind = app.buttons["report.claim.type"]
+        scrollTo(kind)
+        kind.tap()
+        app.buttons["灰皿"].firstMatch.tap()
+        // Back on step 2 with the kind chosen (at AX5 the name row may be scrolled out of the tree).
+        XCTAssertTrue(kind.waitForExistence(timeout: 10))
+        XCTAssertEqual(kind.value as? String, "灰皿")
+        if photos > 0 { addPhotos(photos) }
+        waitUntilSettled(next)
+        screenshot("add-place-step2-details")
+        XCTAssertTrue(next.isEnabled)
+        next.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["report.review.summary"].waitForExistence(timeout: 10))
         let agree = app.switches["報告に関する規約に同意する"]
-        // The pin sheet's dismissal reflows the Form; scrolling then leaves it decelerating. Tap the switch only once
-        // it is still, then require the toggle to report ON: every later step depends on consent.
-        XCTAssertTrue(app.navigationBars["提案するピンを選ぶ"].waitForNonExistence(timeout: 10))
+        // Tap the switch only once it is still, then require the toggle to report ON: every later step depends on consent.
         // Issue #367 (iOS 18.6, long batches): the Form can still reflow after scrollTo saw the switch hittable once,
         // leaving it settled just below the screen (frame y=854 on 852pt). Scroll again rather than tap off-screen.
         scrollTo(agree)
@@ -276,17 +284,12 @@ final class I_PhotoReportFlowUITests: MannerPathUITestCase {
 
     private func submitPhotolessNewPlace(extraArguments: [String] = [], shots: String) {
         openNewPlaceForm("photoless", extraArguments: extraArguments)
-        XCTAssertTrue(textContaining("場所と分かる情報を送ってください").exists)
-        XCTAssertFalse(textContaining("写真を添付").exists, "no photo step while photo intake is closed")
+        XCTAssertTrue(app.descendants(matching: .any)["report.newPlace.introduction"].exists)
         XCTAssertFalse(app.buttons["report.photo.choose"].exists)
         XCTAssertFalse(app.buttons["report.photo.addTest"].exists)
-        scrollTo(submit)
-        XCTAssertFalse(submit.isEnabled, "pin and consent are still required")
-        scrollTo(app.buttons["地図でピンを選ぶ"], upwards: true)
+        XCTAssertFalse(app.buttons["report.submit"].exists, "nothing is sent from step 1")
         choosePinAndAgree()
-        scrollTo(text("3. 種類や利用条件を入力"), upwards: true)
-        scrollTo(text("4. 内容を確認して送信"))
-        XCTAssertFalse(textContaining("選択した写真").exists)
+        XCTAssertFalse(textContaining("選択した写真").exists, "no photo step while photo intake is closed")
         scrollTo(submit)
         XCTAssertTrue(submit.isEnabled)
         screenshot("\(shots)0-photoless-ready")

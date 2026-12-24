@@ -22,7 +22,13 @@ struct ReportFormView: View {
     @State private var followUpChoiceMade = false
     @State private var confirmingNewReport = false
     @State private var confirmingDiscard = false
+    @State private var newPlaceStep: NewPlaceStep = .location
+    @State private var showingMoreDetails = false
+    @State private var newPlaceCenter: ReportCoordinate?
+    /// The step is restored once per presentation: onAppear fires again when a pushed picker pops back.
+    @State private var restoredNewPlaceStep = false
     @FocusState private var additionalDetailFocused: Bool
+    @FocusState private var placeNameFocused: Bool
 
     private var isMissing: Bool { model.draft?.type == .missing }
 
@@ -33,17 +39,8 @@ struct ReportFormView: View {
                     followUpChoice(followUp)
                 }
                 Section {
-                    if isMissing, asksForPhotos {
-                        Text("Know a smoking place missing from the map? Choose its location, add photos if you can and tell us what you know. Approved information is added after review.")
-                            .accessibilityIdentifier("report.newPlace.introduction")
-                        Text("Location and agreement to the terms are required. Up to 3 photos are optional and help the review. Other details can stay unknown. Closing this form keeps your draft; photos stay only until the app closes.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    } else if isMissing {
-                        // v1.0: no photos (scope change 2026-11-02); the photo steps return when photo intake opens.
-                        Text("Know a smoking place missing from the map? Choose its location and tell us what you know. Approved information is added after review.")
-                            .accessibilityIdentifier("report.newPlace.introduction")
-                        Text("Location and agreement to the terms are required. Other details can stay unknown. Closing this form keeps your draft.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                    if isMissing {
+                        NewPlaceStepHeader(step: newPlaceStep)
                     } else if model.draft != nil {
                         Text("This is a proposal for review. Submitting it does not immediately change the listing.")
                     }
@@ -65,206 +62,15 @@ struct ReportFormView: View {
                 }
 
                 if let draft = model.draft {
-                    Section("Report subject") {
-                        Text(reportSubject(draft))
-                            .font(.footnote)
-                    }
-                    if !isMissing {
-                        Section("What needs review?") {
-                            Picker("Report type", selection: Binding(
-                                get: { draft.type },
-                                set: { type in
-                                    var edited = draft
-                                    edited.type = type
-                                    if type != .moved { edited.proposedLocation = nil }
-                                    edited.correction = nil
-                                    model.saveDraft(edited)
-                                }
-                            )) {
-                                ForEach(ReportType.corrections(acceptsFindings: acceptsFindings) + [.exists], id: \.self) { type in
-                                    Text(type.title).tag(type)
-                                }
-                            }
-                            .disabled(!model.canEditDraft)
-                        }
-                    }
-
-                    if draft.type == .moved || draft.type == .missing {
-                        Section(isMissing ? "1. Choose the location (required)" : "Proposed place") {
-                            Button(draft.proposedLocation == nil ? "Choose a map pin" : "Change proposed pin") {
-                                choosingPin = true
-                            }
-                            .disabled(!model.canEditDraft)
-                            .frame(minHeight: 44)
-                            .accessibilityIdentifier("report.pin.choose")
-                            if let pin = draft.proposedLocation {
-                                Label("Proposed map pin selected", systemImage: "mappin.and.ellipse")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                                    .accessibilityValue("Latitude \(pin.latitude.formatted()), longitude \(pin.longitude.formatted())")
-                            } else {
-                                Text("Use your current location or choose the place on the map, then confirm it. Your location is never used unless you choose it.")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-
                     if isMissing {
-                        Section {
-                            if let pin = draft.proposedLocation {
-                                let candidates = DuplicateCandidates.near(pin, in: nearbySpots)
-                                if candidates.isEmpty {
-                                    Text("No nearby match was found in the map data saved on this device. This is not a complete duplicate check.")
-                                        .font(.footnote)
-                                        .accessibilityIdentifier("report.duplicates.noMatch")
-                                } else {
-                                    Text("Is it one of these?")
-                                        .font(.headline)
-                                    ForEach(candidates, id: \.spot.id) { candidate in
-                                        Button {
-                                            model.confirmExistingInstead(spotId: candidate.spot.id, subjectName: SpotPresentation.name(candidate.spot))
-                                        } label: {
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(SpotPresentation.name(candidate.spot))
-                                                Text("About \(Int(candidate.distanceMeters.rounded())) m from your pin · tap to confirm it is still here instead")
-                                                    .font(.footnote).foregroundStyle(.secondary)
-                                            }
-                                        }
-                                        .disabled(!model.canEditDraft)
-                                    }
-                                }
-                            } else {
-                                Text("Choose a pin first to see nearby places already saved on this device.")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                        } header: {
-                            Text("2. Check for an existing place")
-                        } footer: {
-                            Text("Before adding a new place, check whether it is already listed. If it is a different place nearby, keep adding it.")
+                        switch newPlaceStep {
+                        case .location: newPlaceLocationStep
+                        case .details: newPlaceDetailsStep(draft)
+                        case .review: newPlaceReviewStep(draft)
                         }
-                    }
-
-                    // New-place photos come before optional details. The deployment/consent gate is unchanged.
-                    if isMissing, asksForPhotos {
-                        ReportPhotoSection(photos: model.photos, required: false)
-                            .disabled(isSubmitting)
-                    }
-
-                    if !isMissing, acceptsFindings, let kind = CorrectionKind(draft.type) {
-                        CorrectionSection(kind: kind, correction: Binding(
-                            get: { model.draft?.correction ?? ReportCorrection() },
-                            set: { value in editDraft { $0.correction = value.isEmpty ? nil : value } }
-                        ))
-                        .disabled(!model.canEditDraft)
-                    }
-
-                    if isMissing, case .available(let limits) = model.availability, limits.acceptsNewSpotClaim {
-                        NewSpotClaimSection(photoStepShown: asksForPhotos, claim: Binding(
-                            get: { model.draft?.claim ?? ReportClaim() },
-                            set: { value in editDraft { $0.claim = value } }
-                        ))
-                        .disabled(!model.canEditDraft)
-                    }
-
-                    Section("When did you observe this? (optional)") {
-                        Toggle("Add observation day", isOn: $hasObservedDate)
-                            .disabled(!model.canEditDraft)
-                            .onChange(of: hasObservedDate) { _, enabled in
-                                editDraft { $0.observedOn = enabled ? Self.dayString(observedDate) : nil }
-                            }
-                        if hasObservedDate {
-                            DatePicker("Day", selection: $observedDate, displayedComponents: .date)
-                                .disabled(!model.canEditDraft)
-                                .onChange(of: observedDate) { _, day in
-                                    editDraft { $0.observedOn = Self.dayString(day) }
-                                }
-                        }
-                    }
-
-                    Section("Additional detail (optional)") {
-                        TextEditor(text: Binding(
-                            get: { model.draft?.note ?? "" },
-                            set: { value in editDraft { $0.note = value.isEmpty ? nil : value } }
-                        ))
-                        .disabled(!model.canEditDraft)
-                        .focused($additionalDetailFocused)
-                        .frame(minHeight: 100)
-                        .accessibilityLabel("Additional report detail")
-                        if case .available(let limits) = model.availability {
-                            Text("\(draft.note?.utf16.count ?? 0) / \(limits.noteMaxLength) text units (emoji may count as two)")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-
-                    // Photos are offered only while the deployment accepts them; for a new place the notice above
-                    // says why not. Chosen before consent and submit, which they gate.
-                    if !isMissing, asksForPhotos {
-                        ReportPhotoSection(photos: model.photos)
-                            .disabled(isSubmitting)
-                    }
-
-                    if isMissing {
-                        Section(asksForPhotos ? "5. Review before sending" : "4. Review before sending") {
-                            Label(draft.proposedLocation == nil ? "Location still needed" : "Proposed map pin selected",
-                                  systemImage: draft.proposedLocation == nil ? "circle" : "checkmark.circle")
-                            if asksForPhotos {
-                                LabeledContent("Photos chosen", value: "\(model.photos.photos.count) / 3")
-                                Text("Review the location, photos and details above. You can leave information you do not know as unknown.")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            } else {
-                                Text("Review the location and details above. You can leave information you do not know as unknown.")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
-                        .accessibilityIdentifier("report.review.summary")
-                    }
-
-                    if let version = termsVersion {
-                        Section {
-                            Button("Read the report terms") { showingTerms = true }
-                            Toggle("I agree to the report terms", isOn: Binding(
-                                get: { draft.acceptedTermsVersion == version },
-                                set: { model.setTermsAccepted($0) }
-                            ))
-                            .disabled(!model.canEditDraft)
-                        } header: {
-                            Text(isMissing ? "Terms (required)" : "Report terms")
-                        } footer: {
-                            Text("Required before submitting. Terms version \(version)")
-                        }
-                    }
-
-                    Section {
-                        if usesScrollableRetryNotice { ambiguousNotice }
-                        if case .available = model.availability {
-                            if let message = model.submissionReadinessMessage, !isAmbiguous {
-                                Label(message, systemImage: "info.circle")
-                                    .font(.footnote)
-                                    .accessibilityElement(children: .combine)
-                                    .accessibilityIdentifier("report.readiness")
-                            }
-                            if !usesScrollableRetryNotice {
-                                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                                    Button("Submit for review") { Task { await model.submit() } }
-                                        .disabled(isSubmitting || isAccepted || isAmbiguous || model.isTerminalReceipt || !termsAccepted ||
-                                                  newSpotNeedsPhotos || model.submissionReadinessMessage != nil ||
-                                                  (model.retryAfterSecondsRemaining ?? 0) > 0)
-                                        .frame(minHeight: 44)
-                                        .accessibilityIdentifier("report.submit")
-                                }
-                            }
-                            if isAmbiguous && model.ambiguousRetryNeedsPhotos {
-                                Text("Photos are not kept on this device. Choose the photos again to retry this saved submission.")
-                                    .font(.footnote)
-                                    .accessibilityIdentifier("report-retry-needs-photos")
-                            }
-
-                        } else if case .attestationUnsupported = model.availability {
-                            Text("Secure reporting isn't supported on this device. Your draft remains saved.")
-                                .font(.footnote)
-                        } else {
-                            Text("Submission is unavailable until reporting availability can be confirmed. Your draft remains saved.")
-                                .font(.footnote)
-                        }
+                    } else {
+                        existingPlaceSections(draft)
+                        termsAndSubmitSections(draft)
                     }
                 }
                 // After acceptance the draft is gone; its photos stay here until every one is sent or given up.
@@ -318,6 +124,8 @@ struct ReportFormView: View {
                 }
                 Section { status }
             }
+            // A new step starts at its top, not at the previous step's scroll position.
+            .id(isMissing ? newPlaceStep.rawValue : 0)
             .safeAreaInset(edge: .top, spacing: 0) {
                 if isAccepted {
                     receivedHeading
@@ -330,15 +138,20 @@ struct ReportFormView: View {
                         .background(.bar)
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isMissing, newPlaceStep != .review, model.draft != nil {
+                    newPlaceStepBar
+                }
+            }
             .scrollDismissesKeyboard(.interactively)
             .interactiveDismissDisabled(model.isBusy)
             .navigationTitle(isAccepted ? "Report received" : isMissing ? "Add a place" : "Report place information")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
-                    if additionalDetailFocused {
+                    if additionalDetailFocused || placeNameFocused {
                         Spacer()
-                        Button("Done") { additionalDetailFocused = false }
+                        Button("Done") { additionalDetailFocused = false; placeNameFocused = false }
                             .accessibilityLabel("Finish editing additional detail")
                             .accessibilityIdentifier("report.note.done")
                     }
@@ -383,6 +196,10 @@ struct ReportFormView: View {
                     .accessibilityIdentifier("report.retrySaved.confirm")
             }
             .onAppear {
+                if !restoredNewPlaceStep {
+                    newPlaceStep = initialNewPlaceStep
+                    restoredNewPlaceStep = true
+                }
                 if let value = model.draft?.observedOn,
                    let parsed = Self.dayFormatter.date(from: value) {
                     observedDate = parsed
@@ -604,6 +421,583 @@ struct ReportFormView: View {
     private static func dayString(_ date: Date) -> String { dayFormatter.string(from: date) }
 }
 
+// MARK: - New place: three steps (location → details → review and send)
+
+/// The add-a-place flow. Each step validates what it owns; the server re-checks everything on submit.
+enum NewPlaceStep: Int, CaseIterable {
+    case location = 1, details, review
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .location: "Choose the location"
+        case .details: "Smoking place details"
+        case .review: "Review and send"
+        }
+    }
+}
+
+private struct NewPlaceStepHeader: View {
+    let step: NewPlaceStep
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Step \(step.rawValue) of \(NewPlaceStep.allCases.count)")
+                .font(.footnote).foregroundStyle(.secondary)
+            Text(step.title)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("report.newPlace.introduction")
+    }
+}
+
+extension ReportFormView {
+    /// Where a reopened draft resumes: a locked or sent submission goes straight to its status on the review step.
+    fileprivate var initialNewPlaceStep: NewPlaceStep {
+        guard let draft = model.draft, draft.type == .missing else { return .location }
+        if draft.pendingSubmission != nil || model.submission != .idle { return .review }
+        if draft.proposedLocation == nil { return .location }
+        return newPlaceDetailsComplete(draft) ? .review : .details
+    }
+
+    fileprivate func newPlaceDetailsComplete(_ draft: ReportDraft) -> Bool {
+        guard let claim = draft.claim else { return false }
+        return claim.spotType != "unknown" && claim.hasPlaceName
+    }
+
+    /// Step 1: move the map under the fixed centre pin. Places already listed near the pin are shown right here.
+    @ViewBuilder
+    fileprivate var newPlaceLocationStep: some View {
+        Section {
+            CenterPinMap(start: model.draft?.proposedLocation, fallback: visualCenter, deviceLocation: deviceLocation,
+                         onRequestDeviceLocation: onRequestDeviceLocation, center: $newPlaceCenter)
+                .listRowInsets(EdgeInsets())
+                .disabled(!model.canEditDraft)
+        } footer: {
+            Text("Move the map so the pin points at the smoking place itself, not only the building.")
+        }
+        Section {
+            if let pin = newPlaceCenter {
+                let candidates = DuplicateCandidates.near(pin, in: nearbySpots)
+                if candidates.isEmpty {
+                    Label("No listed place within \(Int(DuplicateCandidates.radiusMeters)) m of the pin.", systemImage: "checkmark.circle")
+                        .font(.footnote)
+                        .accessibilityIdentifier("report.duplicates.noMatch")
+                } else {
+                    ForEach(candidates, id: \.spot.id) { candidate in
+                        Button {
+                            model.confirmExistingInstead(spotId: candidate.spot.id, subjectName: SpotPresentation.name(candidate.spot))
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(SpotPresentation.name(candidate.spot))
+                                Text("About \(Int(candidate.distanceMeters.rounded())) m away · tap if this is the place")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                            .frame(minHeight: 44, alignment: .leading)
+                        }
+                        .disabled(!model.canEditDraft)
+                    }
+                }
+            }
+        } header: {
+            Text("Already listed nearby?")
+        } footer: {
+            Text("Based on map data saved on this device; a reviewer checks again.")
+        }
+    }
+
+    /// Step 2: the two required answers first, everything optional folded below.
+    @ViewBuilder
+    fileprivate func newPlaceDetailsStep(_ draft: ReportDraft) -> some View {
+        let claim = Binding(
+            get: { model.draft?.claim ?? ReportClaim() },
+            set: { value in editDraft { $0.claim = value } }
+        )
+        Section {
+            TextField("Example: Smoking area at the east exit", text: Binding(
+                get: { claim.wrappedValue.hostName ?? "" },
+                set: { claim.wrappedValue.hostName = $0.isEmpty ? nil : String($0.prefix(ReportClaim.hostNameMaxLength)) }
+            ))
+            .focused($placeNameFocused)
+            .submitLabel(.done)
+            .textInputAutocapitalization(.words)
+            .accessibilityLabel("Place name (required)")
+            .accessibilityIdentifier("report.claim.name")
+        } header: {
+            RequiredHeader(title: "Place name")
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("A shop or facility name, or a description that identifies it if there is no official name. MannerPath sets the listed name.")
+                Text("Names and free-text hours are for review and are subject to minimization based on 90 days after receipt. See the terms and privacy policy for processing and separately retained records.")
+            }
+        }
+        Section {
+            Picker("Kind of smoking place", selection: claim.spotType) {
+                Text("Choose").tag("unknown")
+                ForEach(SpotKindOption.all, id: \.value) { option in Text(option.title).tag(option.value) }
+            }
+            .pickerStyle(.navigationLink)
+            .onChange(of: claim.wrappedValue.spotType) { _, type in if type == "unknown" { claim.wrappedValue.spotSubtype = nil } }
+            .accessibilityIdentifier("report.claim.type")
+        } header: {
+            RequiredHeader(title: "Kind")
+        } footer: {
+            Text("What you saw that allows smoking. A convenience store or café by itself is not a smoking place.")
+        }
+        if asksForPhotos {
+            ReportPhotoSection(photos: model.photos, required: false)
+                .disabled(isSubmitting)
+        }
+        Section {
+            DisclosureGroup(isExpanded: $showingMoreDetails) {
+                NewSpotOptionalFields(claim: claim)
+                observedDayFields
+                noteField(draft)
+            } label: {
+                Text("More details (optional)")
+                    .frame(minHeight: 44, alignment: .leading)
+            }
+            .accessibilityIdentifier("report.claim.more")
+        } footer: {
+            Text("Leave anything you are not sure about as Not stated.")
+        }
+        .disabled(!model.canEditDraft)
+    }
+
+    /// Step 3: what will be sent, the terms, and the send button.
+    @ViewBuilder
+    fileprivate func newPlaceReviewStep(_ draft: ReportDraft) -> some View {
+        Section {
+            LabeledContent("Place name", value: draft.claim?.hostName ?? "")
+            LabeledContent("Kind", value: SpotKindOption.title(for: draft.claim?.spotType))
+            LabeledContent("Location", value: draft.proposedLocation == nil ? String(localized: "Not set") : String(localized: "Pin set"))
+            if asksForPhotos {
+                LabeledContent("Photos chosen", value: "\(model.photos.photos.count) / 3")
+            }
+            if model.canEditDraft, !isAccepted {
+                Button("Edit location") { newPlaceStep = .location }
+                    .frame(minHeight: 44)
+                Button("Edit details") { newPlaceStep = .details }
+                    .frame(minHeight: 44)
+            }
+        } header: {
+            Text("You are sending")
+                .accessibilityIdentifier("report.review.summary")
+        }
+        termsAndSubmitSections(draft)
+    }
+
+    /// Back / Next for steps 1 and 2. Next is enabled only when the step's required answers are present.
+    fileprivate var newPlaceStepBar: some View {
+        HStack(spacing: 12) {
+            if newPlaceStep != .location {
+                Button("Back") { newPlaceStep = NewPlaceStep(rawValue: newPlaceStep.rawValue - 1) ?? .location }
+                    .buttonStyle(.bordered)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("report.step.back")
+            }
+            Button {
+                advanceNewPlaceStep()
+            } label: {
+                Text(newPlaceStep == .location ? "Use this location" : "Next")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!canAdvanceNewPlaceStep)
+            .accessibilityIdentifier(newPlaceStep == .location ? "report.pin.confirm" : "report.step.next")
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    fileprivate var canAdvanceNewPlaceStep: Bool {
+        guard let draft = model.draft else { return false }
+        switch newPlaceStep {
+        case .location: return model.canEditDraft ? newPlaceCenter?.quantized.isInServiceArea == true : draft.proposedLocation != nil
+        case .details: return newPlaceDetailsComplete(draft)
+        case .review: return false
+        }
+    }
+
+    fileprivate func advanceNewPlaceStep() {
+        switch newPlaceStep {
+        case .location:
+            if model.canEditDraft, let pin = newPlaceCenter { editDraft { $0.proposedLocation = pin.quantized } }
+            newPlaceStep = .details
+        case .details:
+            placeNameFocused = false
+            newPlaceStep = .review
+        case .review:
+            break
+        }
+    }
+
+    // MARK: - Existing place
+
+    @ViewBuilder
+    fileprivate func existingPlaceSections(_ draft: ReportDraft) -> some View {
+        Section("Report subject") {
+            Text(reportSubject(draft))
+                .font(.footnote)
+        }
+        Section("What needs review?") {
+            Picker("Report type", selection: Binding(
+                get: { draft.type },
+                set: { type in
+                    var edited = draft
+                    edited.type = type
+                    if type != .moved { edited.proposedLocation = nil }
+                    edited.correction = nil
+                    model.saveDraft(edited)
+                }
+            )) {
+                ForEach(ReportType.corrections(acceptsFindings: acceptsFindings) + [.exists], id: \.self) { type in
+                    Text(type.title).tag(type)
+                }
+            }
+            .disabled(!model.canEditDraft)
+        }
+        if draft.type == .moved {
+            Section("Proposed place") {
+                Button(draft.proposedLocation == nil ? "Choose a map pin" : "Change proposed pin") {
+                    choosingPin = true
+                }
+                .disabled(!model.canEditDraft)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("report.pin.choose")
+                if draft.proposedLocation != nil {
+                    Label("Proposed map pin selected", systemImage: "mappin.and.ellipse")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+        if acceptsFindings, let kind = CorrectionKind(draft.type) {
+            CorrectionSection(kind: kind, correction: Binding(
+                get: { model.draft?.correction ?? ReportCorrection() },
+                set: { value in editDraft { $0.correction = value.isEmpty ? nil : value } }
+            ))
+            .disabled(!model.canEditDraft)
+        }
+        Section("More details (optional)") {
+            observedDayFields
+            noteField(draft)
+        }
+        .disabled(!model.canEditDraft)
+        // Photos are offered only while the deployment accepts them. Chosen before consent and submit, which they gate.
+        if asksForPhotos {
+            ReportPhotoSection(photos: model.photos)
+                .disabled(isSubmitting)
+        }
+    }
+
+    // MARK: - Shared
+
+    @ViewBuilder
+    fileprivate var observedDayFields: some View {
+        Toggle("Add the day you saw it", isOn: $hasObservedDate)
+            .onChange(of: hasObservedDate) { _, enabled in
+                editDraft { $0.observedOn = enabled ? Self.dayString(observedDate) : nil }
+            }
+        if hasObservedDate {
+            DatePicker("Day", selection: $observedDate, in: ...Date(), displayedComponents: .date)
+                .onChange(of: observedDate) { _, day in
+                    editDraft { $0.observedOn = Self.dayString(day) }
+                }
+        }
+    }
+
+    @ViewBuilder
+    fileprivate func noteField(_ draft: ReportDraft) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Note").font(.subheadline)
+            TextEditor(text: Binding(
+                get: { model.draft?.note ?? "" },
+                set: { value in editDraft { $0.note = value.isEmpty ? nil : value } }
+            ))
+            .focused($additionalDetailFocused)
+            .frame(minHeight: 88)
+            .accessibilityLabel("Additional report detail")
+            if case .available(let limits) = model.availability {
+                Text("\(draft.note?.utf16.count ?? 0) / \(limits.noteMaxLength)")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .accessibilityLabel("\(draft.note?.utf16.count ?? 0) of \(limits.noteMaxLength) characters used")
+            }
+        }
+    }
+
+    @ViewBuilder
+    fileprivate func termsAndSubmitSections(_ draft: ReportDraft) -> some View {
+        if let version = termsVersion {
+            Section {
+                Button("Read the report terms") { showingTerms = true }
+                    .frame(minHeight: 44)
+                Toggle("I agree to the report terms", isOn: Binding(
+                    get: { draft.acceptedTermsVersion == version },
+                    set: { model.setTermsAccepted($0) }
+                ))
+                .disabled(!model.canEditDraft)
+            } header: {
+                RequiredHeader(title: "Terms")
+            } footer: {
+                Text("Terms version \(version)")
+            }
+        }
+        Section {
+            if usesScrollableRetryNotice { ambiguousNotice }
+            if case .available = model.availability {
+                if let message = model.submissionReadinessMessage, !isAmbiguous {
+                    Label(message, systemImage: "info.circle")
+                        .font(.footnote)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("report.readiness")
+                }
+                if !usesScrollableRetryNotice {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        Button {
+                            Task { await model.submit() }
+                        } label: {
+                            Text("Submit for review").frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(isSubmitting || isAccepted || isAmbiguous || model.isTerminalReceipt || !termsAccepted ||
+                                  newSpotNeedsPhotos || model.submissionReadinessMessage != nil ||
+                                  (model.retryAfterSecondsRemaining ?? 0) > 0)
+                        .accessibilityIdentifier("report.submit")
+                    }
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                }
+                if isAmbiguous && model.ambiguousRetryNeedsPhotos {
+                    Text("Photos are not kept on this device. Choose the photos again to retry this saved submission.")
+                        .font(.footnote)
+                        .accessibilityIdentifier("report-retry-needs-photos")
+                }
+            } else if case .attestationUnsupported = model.availability {
+                Text("Secure reporting isn't supported on this device. Your draft remains saved.")
+                    .font(.footnote)
+            } else {
+                Text("Submission is unavailable until reporting availability can be confirmed. Your draft remains saved.")
+                    .font(.footnote)
+            }
+        } footer: {
+            Text("Reviewed before anything is listed. Names and notes are not published as entered.")
+        }
+    }
+}
+
+/// "Required" / "Optional" said in words beside the header, not by colour alone.
+private struct RequiredHeader: View {
+    let title: LocalizedStringResource
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+            Text("Required")
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(Capsule().fill(Color.secondary.opacity(0.15)))
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The new-place kinds a reporter can choose (wire values from services/api/src/reports/dto.ts NewSpotClaim).
+private enum SpotKindOption {
+    static let all: [(value: String, title: LocalizedStringResource)] = [
+        ("ashtray", "Ashtray"),
+        ("designatedOutdoorArea", "Designated outdoor area"),
+        ("publicSmokingRoom", "Public smoking room"),
+        ("facilitySmokingRoom", "Smoking room in a facility"),
+        ("smokingPermittedVenue", "Smoking permitted inside a shop or café"),
+    ]
+
+    static func title(for value: String?) -> String {
+        guard let option = all.first(where: { $0.value == value }) else { return String(localized: "Not chosen") }
+        return String(localized: option.title)
+    }
+}
+
+/// The optional half of the ADR-0012 claim. Everything defaults to "not stated"; nothing is inferred from the host.
+private struct NewSpotOptionalFields: View {
+    @Binding var claim: ReportClaim
+
+    var body: some View {
+        if claim.spotType != "unknown" {
+            Picker("More specific", selection: $claim.spotSubtype) {
+                Text("Not stated").tag(String?.none)
+                Text("Smoking corner").tag(String?.some("smokingCorner"))
+                Text("Tobacco shop smoking space").tag(String?.some("tobaccoShopSmokingSpace"))
+            }
+        }
+        Picker("Who can use it", selection: $claim.accessType) {
+            Text("Not stated").tag(String?.none)
+            Text("Anyone").tag(String?.some("public"))
+            Text("Customers only").tag(String?.some("customerOnly"))
+            Text("Facility users only").tag(String?.some("facilityOnly"))
+        }
+        .onChange(of: claim.accessType) { _, access in if access != "facilityOnly" { claim.accessDetail = nil } }
+        if claim.accessType == "facilityOnly" {
+            Toggle("Ticket holders only", isOn: Binding(
+                get: { claim.accessDetail == "ticketedUsersOnly" },
+                set: { claim.accessDetail = $0 ? "ticketedUsersOnly" : nil }
+            ))
+        }
+        Picker("Where is it", selection: $claim.hostType) {
+            Text("Not stated").tag(String?.none)
+            Text("Convenience store").tag(String?.some("convenienceStore"))
+            Text("Tobacco shop").tag(String?.some("tobaccoShop"))
+            Text("Restaurant or café").tag(String?.some("restaurantOrCafe"))
+            Text("Station").tag(String?.some("station"))
+            Text("Airport").tag(String?.some("airport"))
+            Text("Commercial building").tag(String?.some("commercialBuilding"))
+            Text("Public facility").tag(String?.some("municipality"))
+            Text("Other").tag(String?.some("other"))
+        }
+        Picker("Indoor or outdoor", selection: $claim.environment) {
+            Text("Not stated").tag(String?.none)
+            Text("Outdoor").tag(String?.some("outdoor"))
+            Text("Covered").tag(String?.some("covered"))
+            Text("Indoor").tag(String?.some("indoor"))
+        }
+        Picker("Paper cigarettes", selection: $claim.supportsPaper) {
+            Text("Not stated").tag(String?.none)
+            Text("Allowed").tag(String?.some("yes"))
+            Text("Not allowed").tag(String?.some("no"))
+        }
+        Picker("Heated tobacco", selection: $claim.supportsHeated) {
+            Text("Not stated").tag(String?.none)
+            Text("Allowed").tag(String?.some("yes"))
+            Text("Not allowed").tag(String?.some("no"))
+        }
+        TextField("Opening hours, if you know them", text: Binding(
+            get: { claim.hoursNote ?? "" },
+            set: { claim.hoursNote = $0.isEmpty ? nil : String($0.prefix(ReportClaim.hoursNoteMaxLength)) }
+        ))
+    }
+}
+
+/// A map under a fixed centre pin: the pin is wherever the map's centre is. No coordinate fields; VoiceOver users get
+/// nudge actions instead. The device location only recentres the map, it is never chosen for the user.
+struct CenterPinMap: View {
+    let start: ReportCoordinate?
+    let fallback: SpotCoordinate?
+    let deviceLocation: ReportDeviceLocation
+    let onRequestDeviceLocation: () -> Void
+    @Binding var center: ReportCoordinate?
+
+    @State private var position: MapCameraPosition = .automatic
+    @State private var span = 0.004
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Map(position: $position)
+                .onMapCameraChange { context in
+                    center = ReportCoordinate(latitude: context.region.center.latitude,
+                                              longitude: context.region.center.longitude)
+                    span = context.region.span.latitudeDelta
+                }
+                .overlay {
+                    // A dot marks the exact centre; the pin head stands above it. MannerPath Yellow marks the one
+                    // selected thing on screen, outlined so it reads on light and dark map styles alike.
+                    ZStack {
+                        Circle()
+                            .fill(.black.opacity(0.6))
+                            .frame(width: 6, height: 6)
+                        Image(systemName: "mappin.circle.fill")
+                            .font(.system(size: 40))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, Color("MannerPathYellow"))
+                            .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                            .offset(y: -24)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+                .frame(height: 300)
+                .accessibilityElement()
+                .accessibilityLabel("Map with the proposed pin at its centre")
+                .accessibilityHint("Pan the map, or use the actions to move the pin about 10 metres.")
+                .accessibilityActions {
+                    Button("Move pin north") { nudge(north: 1, east: 0) }
+                    Button("Move pin south") { nudge(north: -1, east: 0) }
+                    Button("Move pin east") { nudge(north: 0, east: 1) }
+                    Button("Move pin west") { nudge(north: 0, east: -1) }
+                }
+                .accessibilityIdentifier("report.pin.map")
+            currentLocationRow
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+        }
+        .onAppear {
+            let latitude = start?.latitude ?? fallback?.latitude ?? 35.68
+            let longitude = start?.longitude ?? fallback?.longitude ?? 139.76
+            move(to: ReportCoordinate(latitude: latitude, longitude: longitude), span: 0.004)
+        }
+    }
+
+    @ViewBuilder
+    private var currentLocationRow: some View {
+        switch deviceLocation {
+        case let .available(coordinate, accuracy, approximate):
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    move(to: coordinate, span: 0.002)
+                } label: {
+                    Label("Move to my location", systemImage: "location.fill")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("report.pin.useCurrentLocation")
+                if approximate || accuracy > 100 {
+                    Label("Your location is approximate (about \(Int(accuracy.rounded())) m). Place the pin on the map yourself.",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .accessibilityIdentifier("report.pin.currentLocationAccuracy")
+                }
+            }
+        case .locating:
+            ProgressView("Finding your location…")
+                .font(.footnote)
+                .frame(minHeight: 44)
+        case .canRequest:
+            Button {
+                onRequestDeviceLocation()
+            } label: {
+                Label("Find my location", systemImage: "location")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("report.pin.requestLocation")
+        case .denied:
+            Text("Location is off. Move the map to the place.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("report.pin.locationUnavailable")
+        }
+    }
+
+    /// About 10 m per action: 0.00009° latitude; longitude scaled by latitude.
+    private func nudge(north: Double, east: Double) {
+        guard let current = center else { return }
+        let metres = 10.0
+        let dLat = north * metres / 111_320
+        let dLon = east * metres / (111_320 * max(cos(current.latitude * .pi / 180), 0.01))
+        move(to: ReportCoordinate(latitude: current.latitude + dLat, longitude: current.longitude + dLon), span: nil)
+    }
+
+    private func move(to coordinate: ReportCoordinate, span: Double?) {
+        let delta = span ?? self.span
+        position = .region(MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude),
+            span: MKCoordinateSpan(latitudeDelta: delta, longitudeDelta: delta)
+        ))
+        center = coordinate
+    }
+}
+
 /// What the pin picker can offer as the device's location. Never chosen for the user: a tap places it as the
 /// candidate pin, which is then checked, moved if needed and confirmed like any other pin.
 enum ReportDeviceLocation: Equatable {
@@ -614,6 +1008,7 @@ enum ReportDeviceLocation: Equatable {
     case denied
 }
 
+/// The moved-place pin: the same centre-pin map as adding a place, confirmed before returning.
 private struct ReportPinPicker: View {
     @Environment(\.dismiss) private var dismiss
     let center: SpotCoordinate?
@@ -622,239 +1017,35 @@ private struct ReportPinPicker: View {
     let onRequestDeviceLocation: () -> Void
     let onConfirm: (ReportCoordinate) -> Void
 
-    @State private var position: MapCameraPosition = .automatic
     @State private var candidate: ReportCoordinate?
-    @State private var cameraCenter: ReportCoordinate?
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 12) {
-                    Text("Tap the proposed place on the map, or move the map and use its center. Confirm the selected pin before returning.")
-                        .font(.footnote)
-                    MapReader { proxy in
-                        Map(position: $position) {
-                            // The provisional pin being proposed: a standard MapKit marker in MannerPath Yellow (the one
-                            // selected-state use of the brand colour here), never red. Its position is the user's tap;
-                            // nothing about exactness is inferred from it.
-                            if let candidate {
-                                Marker(String(localized: "Proposed pin"), systemImage: "mappin",
-                                       coordinate: CLLocationCoordinate2D(latitude: candidate.latitude,
-                                                                          longitude: candidate.longitude))
-                                    .tint(Color("MannerPathYellow"))
-                            }
-                        }
-                        .onTapGesture { point in
-                            if let coordinate = proxy.convert(point, from: .local) {
-                                candidate = ReportCoordinate(latitude: coordinate.latitude,
-                                                             longitude: coordinate.longitude)
-                            }
-                        }
-                        .onMapCameraChange { context in
-                            cameraCenter = ReportCoordinate(latitude: context.region.center.latitude,
-                                                            longitude: context.region.center.longitude)
-                        }
-                        .accessibilityLabel("Map for choosing the proposed place")
-                        .accessibilityHint("Move the map, then use the map center button. Coordinate controls are available after selection.")
-                    }
-                    .frame(height: 280)
-                    Button {
-                        if let cameraCenter { candidate = cameraCenter.quantized }
-                    } label: {
-                        Text("Use map center").frame(minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(cameraCenter == nil)
-                    .accessibilityIdentifier("report.pin.useCenter")
-                    // Beside the map choices, never instead of them: the fix is only a starting point to check and move.
-                    currentLocationOption
-                    if let candidate {
-                        Label("Proposed map pin selected", systemImage: "mappin.and.ellipse")
-                            .font(.footnote)
-                            .accessibilityValue("Latitude \(candidate.latitude.formatted()), longitude \(candidate.longitude.formatted())")
-                        Stepper("Latitude \(candidate.latitude.formatted(.number.precision(.fractionLength(5))))",
-                                value: candidateBinding(\.latitude), in: -90...90, step: 0.0001)
-                        Stepper("Longitude \(candidate.longitude.formatted(.number.precision(.fractionLength(5))))",
-                                value: candidateBinding(\.longitude), in: -180...180, step: 0.0001)
-                        Button {
-                            onConfirm(candidate)
-                            dismiss()
-                        } label: {
-                            Text("Confirm proposed pin").frame(minHeight: 44)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("report.pin.confirm")
-                    } else {
-                        Text("No pin selected")
-                            .foregroundStyle(.secondary)
-                    }
+                CenterPinMap(start: initial, fallback: center, deviceLocation: deviceLocation,
+                             onRequestDeviceLocation: onRequestDeviceLocation, center: $candidate)
+                Text("Move the map so the pin points at where the smoking place is now.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .padding(.horizontal)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Button {
+                    if let candidate { onConfirm(candidate.quantized) }
+                    dismiss()
+                } label: {
+                    Text("Use this location").frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom)
+                .buttonStyle(.borderedProminent)
+                .disabled(candidate?.quantized.isInServiceArea != true)
+                .padding()
+                .background(.bar)
+                .accessibilityIdentifier("report.pin.confirm")
             }
             .navigationTitle("Choose proposed pin")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
-            .onAppear {
-                candidate = initial
-                let latitude = initial?.latitude ?? center?.latitude ?? 35.68
-                let longitude = initial?.longitude ?? center?.longitude ?? 139.76
-                position = .region(MKCoordinateRegion(
-                    center: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
-                    span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
-                ))
-                cameraCenter = ReportCoordinate(latitude: latitude, longitude: longitude)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var currentLocationOption: some View {
-        switch deviceLocation {
-        case let .available(coordinate, accuracy, approximate):
-            Button {
-                candidate = coordinate.quantized
-                position = .region(MKCoordinateRegion(
-                    center: CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude),
-                    span: MKCoordinateSpan(latitudeDelta: 0.004, longitudeDelta: 0.004)
-                ))
-            } label: {
-                Label("Use my current location", systemImage: "location.fill")
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("report.pin.useCurrentLocation")
-            Text("Current location accuracy: about \(Int(accuracy.rounded())) m. Check the pin on the map and move it to the smoking place before confirming.")
-                .font(.footnote)
-                .accessibilityIdentifier("report.pin.currentLocationAccuracy")
-            if approximate || accuracy > 100 {
-                Label("Your location is approximate. Choose the place on the map instead.", systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-            }
-        case .locating:
-            ProgressView("Finding your location…")
-                .font(.footnote)
-        case .canRequest:
-            Button {
-                onRequestDeviceLocation()
-            } label: {
-                Label("Find my current location", systemImage: "location")
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("report.pin.requestLocation")
-        case .denied:
-            Text("Your current location is not available. Choose the place on the map.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("report.pin.locationUnavailable")
-        }
-    }
-
-    private func candidateBinding(_ keyPath: WritableKeyPath<ReportCoordinate, Double>) -> Binding<Double> {
-        Binding(
-            get: { candidate?[keyPath: keyPath] ?? 0 },
-            set: { value in
-                guard var updated = candidate else { return }
-                updated[keyPath: keyPath] = value
-                candidate = updated.quantized
-                position = .region(MKCoordinateRegion(
-                    center: CLLocationCoordinate2D(latitude: updated.latitude, longitude: updated.longitude),
-                    span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
-                ))
-            }
-        )
-    }
-}
-
-/// ADR-0012 new-spot claim. What kind of smoking place it is comes first and is the one answer a single report
-/// needs to be listed; "Not sure" stays a valid answer. Everything else is optional and defaults to "not stated".
-private struct NewSpotClaimSection: View {
-    let photoStepShown: Bool
-    @Binding var claim: ReportClaim
-
-    var body: some View {
-        Section {
-            Text("Choose what you observed. If you do not know a detail, leave it as Not sure or Not stated; do not guess from the shop or facility alone.")
-                .font(.footnote).foregroundStyle(.secondary)
-            Picker("Kind of smoking place", selection: $claim.spotType) {
-                Text("Not sure").tag("unknown")
-                Text("Ashtray").tag("ashtray")
-                Text("Designated outdoor area").tag("designatedOutdoorArea")
-                Text("Public smoking room").tag("publicSmokingRoom")
-                Text("Smoking room in a facility").tag("facilitySmokingRoom")
-                Text("Smoking permitted inside a shop or café").tag("smokingPermittedVenue")
-            }
-            .onChange(of: claim.spotType) { _, type in if type == "unknown" { claim.spotSubtype = nil } }
-            if claim.spotType != "unknown" {
-                Picker("More specific (optional)", selection: $claim.spotSubtype) {
-                    Text("Not stated").tag(String?.none)
-                    Text("Smoking corner").tag(String?.some("smokingCorner"))
-                    Text("Tobacco shop smoking space").tag(String?.some("tobaccoShopSmokingSpace"))
-                }
-            }
-            Picker("Who can use it", selection: $claim.accessType) {
-                Text("Not stated").tag(String?.none)
-                Text("Anyone").tag(String?.some("public"))
-                Text("Customers only").tag(String?.some("customerOnly"))
-                Text("Facility users only").tag(String?.some("facilityOnly"))
-            }
-            .onChange(of: claim.accessType) { _, access in if access != "facilityOnly" { claim.accessDetail = nil } }
-            if claim.accessType == "facilityOnly" {
-                Toggle("Ticket holders only", isOn: Binding(
-                    get: { claim.accessDetail == "ticketedUsersOnly" },
-                    set: { claim.accessDetail = $0 ? "ticketedUsersOnly" : nil }
-                ))
-            }
-            Picker("Where is it", selection: $claim.hostType) {
-                Text("Not stated").tag(String?.none)
-                Text("Convenience store").tag(String?.some("convenienceStore"))
-                Text("Tobacco shop").tag(String?.some("tobaccoShop"))
-                Text("Restaurant or café").tag(String?.some("restaurantOrCafe"))
-                Text("Station").tag(String?.some("station"))
-                Text("Airport").tag(String?.some("airport"))
-                Text("Commercial building").tag(String?.some("commercialBuilding"))
-                Text("Public facility").tag(String?.some("municipality"))
-                Text("Other").tag(String?.some("other"))
-            }
-            // A shop or facility is where the place is, not evidence that smoking is allowed there.
-            if claim.spotType == "unknown", claim.hostType != nil {
-                Label("A shop or facility alone is not a smoking place. Choose the kind of smoking place you saw, or keep “Not sure”.",
-                      systemImage: "info.circle")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("host-not-evidence-note")
-            }
-            Picker("Indoor or outdoor", selection: $claim.environment) {
-                Text("Not stated").tag(String?.none)
-                Text("Outdoor").tag(String?.some("outdoor"))
-                Text("Covered").tag(String?.some("covered"))
-                Text("Indoor").tag(String?.some("indoor"))
-            }
-            Picker("Paper cigarettes", selection: $claim.supportsPaper) {
-                Text("Not stated").tag(String?.none)
-                Text("Allowed").tag(String?.some("yes"))
-                Text("Not allowed").tag(String?.some("no"))
-            }
-            Picker("Heated tobacco", selection: $claim.supportsHeated) {
-                Text("Not stated").tag(String?.none)
-                Text("Allowed").tag(String?.some("yes"))
-                Text("Not allowed").tag(String?.some("no"))
-            }
-            TextField("Shop or facility name (optional)", text: Binding(
-                get: { claim.hostName ?? "" },
-                set: { claim.hostName = $0.isEmpty ? nil : String($0.prefix(ReportClaim.hostNameMaxLength)) }
-            ))
-            TextField("Opening hours, if you know them (optional)", text: Binding(
-                get: { claim.hoursNote ?? "" },
-                set: { claim.hoursNote = $0.isEmpty ? nil : String($0.prefix(ReportClaim.hoursNoteMaxLength)) }
-            ))
-        } header: {
-            Text(photoStepShown ? "4. Describe the smoking place" : "3. Describe the smoking place")
-        } footer: {
-            Text("Say what the smoking place is, not only what shop is there: a convenience store or café by itself is not a smoking place. Names and free-text hours are for review and are subject to minimization based on 90 days after receipt. See the terms and privacy policy for processing and separately retained records.")
         }
     }
 }
