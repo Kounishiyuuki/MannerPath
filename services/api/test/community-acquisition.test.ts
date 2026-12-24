@@ -38,7 +38,7 @@ import { publishTiles } from "../src/tiles/publish.ts";
 import { sequentialSpotIds } from "./support/fixture.ts";
 import { importProductionBaselineSources } from "./support/reviewed-fixtures.ts";
 import { SqliteD1, reportsD1 } from "./support/sqlite-d1.ts";
-import { proposeAbsence, proposeConfirmation, proposeEffect, proposeNewSpot, reportsOf, storesOf } from "./support/community.ts";
+import { DRAFT_TERMS_VERSION, blockCommunitySource, proposeAbsence, proposeConfirmation, proposeEffect, proposeNewSpot, reportsOf, storesOf } from "./support/community.ts";
 import { v1TileRows } from "./support/tiles.ts";
 import { approveEvidencePhoto } from "./support/evidence-photo.ts";
 
@@ -48,7 +48,8 @@ const all = (db: SqliteD1, sql: string, ...p: any[]) => db.raw.prepare(sql).all(
 
 const RECEIVED = new Date("2026-09-21T03:00:00Z");
 const APPLY = new Date("2026-09-25T03:00:00Z");
-const TERMS = CURRENT_REPORT_TERMS.version;
+// The pre-approval state, built explicitly: reports consent to the draft and the community source starts blocked.
+const TERMS = DRAFT_TERMS_VERSION;
 const INSTALL = "8f1c4d2e-0a3b-4c5d-8e9f-0a1b2c3d4e5f";
 const NOTE = "収集エンジン用メモ CAE-7731";
 const HASHES = ["0123456789abcdef", "fedcba9876543210", "0f1e2d3c4b5a6978", "1111222233334444"].map((h) => h.repeat(4));
@@ -77,6 +78,7 @@ async function acceptAndQueue(db: SqliteD1, ...ids: string[]) {
 }
 async function world() {
   const db = new SqliteD1();
+  await blockCommunitySource(db, isoSeconds(RECEIVED));
   await importProductionBaselineSources(db, isoSeconds(RECEIVED));
   await publishTiles(db, { now: isoSeconds(RECEIVED) });
   return db;
@@ -95,7 +97,8 @@ const post = (db: SqliteD1, body: unknown) => app.request("/v1/reports", { metho
 // =============================================================================================================
 test("the report API takes the structured existing-spot findings and correction claims, and stores them as findings", async () => {
   const db = new SqliteD1();
-  const base = { schemaVersion: 1, spotId: SPOT_A, installId: INSTALL, acceptedTermsVersion: TERMS };
+  // The intake accepts consent only to the current version /v1/config publishes.
+  const base = { schemaVersion: 1, spotId: SPOT_A, installId: INSTALL, acceptedTermsVersion: CURRENT_REPORT_TERMS.version };
   for (const [body, stored] of [
     [{ ...base, type: "exists" }, ["exists", null, null, null]],
     [{ ...base, type: "notFound" }, ["other", "notFound", null, null]],

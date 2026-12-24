@@ -49,7 +49,15 @@ export type CommunityPublicationDecision =
  * MAINTAINER DECISION (Issue #124). `pending` until a maintainer approves in a reviewed PR; see
  * docs/legal/COMMUNITY_PUBLICATION_DECISION.md for exactly what changes here.
  */
-export const COMMUNITY_PUBLICATION: CommunityPublicationDecision = { state: "pending" };
+export const COMMUNITY_PUBLICATION: CommunityPublicationDecision = {
+  state: "approved",
+  termsVersion: "report-terms.2026-12-24",
+  documentPath: "docs/legal/report-terms/report-terms.2026-12-24.md",
+  documentSha256: "a88ddff07d8759adbd3819d79579d4d026726c8de2414fa1e8cd707314a4387b",
+  termsUrl: "https://kounishiyuuki.github.io/MannerPath/terms/reports/",
+  approvedBy: "Kounishiyuuki",
+  approvedOn: "2026-12-24",
+};
 
 /** The license name the community source carries once a version is approved: the terms themselves. */
 export function communityLicenseName(termsVersion: string): string {

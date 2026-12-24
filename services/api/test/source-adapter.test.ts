@@ -1,6 +1,7 @@
 // SourceAdapter boundary (ADR-0008): the registry is derived from the reviewed adapters, and a
 // source's identity is its adapter's registry.sourceId — ingest cannot file bytes under another
 // source, and resolve fails closed on a release whose source or parser is not the adapter's.
+import { COMMUNITY_PUBLICATION, decisionSourceFields } from "../src/reports/community-publication.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SENDAI_ADAPTER } from "../src/pipeline/sendai-adapter.ts";
@@ -60,7 +61,9 @@ function insertBareRelease(db: SqliteD1, sourceId: string, parserVersion: string
 test("the reviewed registry is exactly the independently reviewed adapters' registry entries", () => {
   // The community userReport source is reviewed but not fetched, so it is outside SOURCE_ADAPTERS (Issue #123).
   assert.deepEqual(REVIEWED_SOURCES, [TAITO_REGISTRY, OSAKA_ADAPTER.registry, KOTO_ADAPTER.registry, MUSASHINO_ADAPTER.registry, MINATO_ADAPTER.registry, KYOTO_ADAPTER.registry, SENDAI_ADAPTER.registry, KOMATSU_AIRPORT_ADAPTER.registry, MATSUYAMA_AIRPORT_ADAPTER.registry, TAKAMATSU_AIRPORT_ADAPTER.registry, OITA_AIRPORT_ADAPTER.registry, KOCHI_AIRPORT_ADAPTER.registry, YONAGO_AIRPORT_ADAPTER.registry, MIYAZAKI_AIRPORT_ADAPTER.registry, HIROSHIMA_AIRPORT_ADAPTER.registry, CHUO_PARK_ADAPTER.registry, CHUO_PRIVATE_ADAPTER.registry, CHIYODA_ADAPTER.registry, SHIBUYA_ADAPTER.registry, TOSHIMA_ADAPTER.registry, KASSEN_NOMURA_ADAPTER.registry, KANAZAWA_ARTVILLAGE_ADAPTER.registry, KKR_KANAZAWA_ADAPTER.registry, MANTEN_KANAZAWA_EKIMAE_ADAPTER.registry, HOTEL_SANRAKU_KANAZAWA_ADAPTER.registry, ROUTE_INN_KANAZAWA_EKIMAE_ADAPTER.registry, HOTEL_VISTA_KANAZAWA_ADAPTER.registry, DORMY_INN_KANAZAWA_ADAPTER.registry, SMILE_HOTEL_KANAZAWA_NISHIGUCHI_ADAPTER.registry, KANAZAWA21_MUSEUM_ADAPTER.registry, COMMUNITY_REGISTRY]);
-  assert.equal(COMMUNITY_REGISTRY.publicationStatus, "blocked", "no terms yet let MannerPath republish submissions (Issue #124)");
+  // Approved terms (Issue #124, 2026-12-24) let MannerPath republish reviewed facts; the decision, not the adapter, sets it.
+  assert.equal(COMMUNITY_REGISTRY.publicationStatus, decisionSourceFields(COMMUNITY_PUBLICATION).publicationStatus);
+  assert.equal(COMMUNITY_REGISTRY.publicationStatus, "approved");
   assert.deepEqual(SOURCE_ADAPTERS, [TAITO_ADAPTER, OSAKA_ADAPTER, KOTO_ADAPTER, MUSASHINO_ADAPTER, MINATO_ADAPTER, KYOTO_ADAPTER, SENDAI_ADAPTER, KOMATSU_AIRPORT_ADAPTER, MATSUYAMA_AIRPORT_ADAPTER, TAKAMATSU_AIRPORT_ADAPTER, OITA_AIRPORT_ADAPTER, KOCHI_AIRPORT_ADAPTER, YONAGO_AIRPORT_ADAPTER, MIYAZAKI_AIRPORT_ADAPTER, HIROSHIMA_AIRPORT_ADAPTER, CHUO_PARK_ADAPTER, CHUO_PRIVATE_ADAPTER, CHIYODA_ADAPTER, SHIBUYA_ADAPTER, TOSHIMA_ADAPTER, KASSEN_NOMURA_ADAPTER, KANAZAWA_ARTVILLAGE_ADAPTER, KKR_KANAZAWA_ADAPTER, MANTEN_KANAZAWA_EKIMAE_ADAPTER, HOTEL_SANRAKU_KANAZAWA_ADAPTER, ROUTE_INN_KANAZAWA_EKIMAE_ADAPTER, HOTEL_VISTA_KANAZAWA_ADAPTER, DORMY_INN_KANAZAWA_ADAPTER, SMILE_HOTEL_KANAZAWA_NISHIGUCHI_ADAPTER, KANAZAWA21_MUSEUM_ADAPTER]);
   assert.equal(new Set(SOURCE_ADAPTERS.map((a) => a.registry.sourceId)).size, SOURCE_ADAPTERS.length);
   assert.equal(SOURCE_ADAPTERS.filter(a => a.registry.kind === "municipal").length, 12);

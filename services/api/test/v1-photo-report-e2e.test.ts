@@ -37,6 +37,7 @@ import { publishTiles } from "../src/tiles/publish.ts";
 import { assert as makeAssertion, attest, testDevice, testPki, type TestDevice } from "./support/app-attest-fixture.ts";
 import { sequentialSpotIds } from "./support/fixture.ts";
 import { importAllReviewedSources } from "./support/reviewed-fixtures.ts";
+import { blockCommunitySource } from "./support/community.ts";
 import { assertNothingPrivate, publicSurface } from "./support/public-surface.ts";
 import { SqliteD1, applyPromotionBundle, migratedSqlite, reportsD1 } from "./support/sqlite-d1.ts";
 import { v1TileBody, v1TileRows } from "./support/tiles.ts";
@@ -152,8 +153,10 @@ async function acceptAndQueue(h: Intake, reportId: string) {
 const proposeReported = (h: Intake, reportId: string, now = APPLY) =>
   proposeNewSpotReview(h.reports, { reportIds: [reportId], locationReportId: reportId, decidedBy: "reviewer-1", now, tier: "communityReported" });
 
+// The community source is built blocked (the pre-approval state), so these steps do not depend on the #124 decision.
 async function world() {
   const db = new SqliteD1();
+  await blockCommunitySource(db, isoSeconds(RECEIVED));
   await importAllReviewedSources(db, isoSeconds(RECEIVED));
   await publishTiles(db, { now: isoSeconds(RECEIVED) });
   return db;
@@ -312,7 +315,7 @@ test("STEP 4: one approved, photo-backed report becomes a communityReported list
   const dump = JSON.stringify(tables.flatMap((t) => data.raw.prepare(`SELECT * FROM "${t}"`).all()));
   for (const needle of [NOTE, INSTALL, submitter, ...photoIds, ...storageKeys, "private/evidence"]) assert.equal(dump.includes(needle), false, `DATA_DB carries ${needle}`);
 
-  // Blocked source / draft terms (#124): canonical, never published.
+  // Blocked source (the pre-approval state): canonical, never published.
   await publishTiles(data, { now: isoSeconds(APPLY) });
   const published = () => one(data, "SELECT count(*) AS n FROM tile_snapshot_spots WHERE spot_id = ?", spotId).n === 1;
   assert.equal(published(), false);

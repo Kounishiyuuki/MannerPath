@@ -15,7 +15,7 @@ def payload(report_id, key, terms):
 
 cases = []
 for name, report_id, key, terms in [
-    ("photo-payload-basic", "rp_01V64NN31G72E5KJJ5W22W1A1J", "3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e", "report-terms.2026-09-30.draft"),
+    ("photo-payload-basic", "rp_01V64NN31G72E5KJJ5W22W1A1J", "3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e", "report-terms.2026-12-24"),
 ]:
     p = payload(report_id, key, terms)
     cases.append({"name": name, "reportId": report_id, "idempotencyKey": key, "acceptedTermsVersion": terms,

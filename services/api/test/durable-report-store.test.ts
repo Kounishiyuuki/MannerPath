@@ -32,7 +32,7 @@ import { exportReview, proposeEffectReview, proposeNewSpotReview } from "../src/
 import { CURRENT_REPORT_TERMS } from "../src/reports/terms.ts";
 import { publishTiles } from "../src/tiles/publish.ts";
 import { type TestDevice, type TestPki, assert as makeAssertion, attest, testDevice, testPki } from "./support/app-attest-fixture.ts";
-import { type Stores, exportAndImport, proposeConfirmation, stores } from "./support/community.ts";
+import { DRAFT_TERMS_VERSION, PRE_APPROVAL_REGISTRY, type Stores, blockCommunitySource, exportAndImport, proposeConfirmation, stores } from "./support/community.ts";
 import { sequentialSpotIds } from "./support/fixture.ts";
 import { importAllReviewedSources } from "./support/reviewed-fixtures.ts";
 import { SqliteD1, applyPromotionBundle, migratedSqlite, reportsD1 } from "./support/sqlite-d1.ts";
@@ -58,8 +58,8 @@ const HERE = { latitude: 35.69001, longitude: 139.70001 };
 const APP_ID = "ABCDE12345.com.example.mannerpath";
 const ATTESTED = { ...REGISTRATION_TEST_ENV, REPORT_ATTESTATION: "required", REPORT_APP_ATTEST_APP_ID: APP_ID, REPORT_APP_ATTEST_ENVIRONMENT: "production", REPORT_APP_ATTEST_BUNDLE_VERSIONS: "41,42", REPORT_SUBMITTER_PEPPER: "x".repeat(32) };
 
-async function report(db: SqliteD1, hash: string, body: Record<string, unknown>, opts: { at?: Date; id?: string } = {}) {
-  const { reportId } = await createReport(db, { schemaVersion: 1, installId: INSTALL, acceptedTermsVersion: TERMS, ...body } as any, {
+async function report(db: SqliteD1, hash: string, body: Record<string, unknown>, opts: { at?: Date; id?: string; terms?: string } = {}) {
+  const { reportId } = await createReport(db, { schemaVersion: 1, installId: INSTALL, acceptedTermsVersion: opts.terms ?? TERMS, ...body } as any, {
     now: opts.at ?? RECEIVED, attestationStatus: "notProvided", submitterHash: hash, ...(opts.id ? { newReportId: () => opts.id! } : {}),
   });
   return reportId;
@@ -280,8 +280,9 @@ test("an artifact naming an unreviewed terms version is refused; the canonical t
     evidence: artifact.content.evidence.map((e) => ({ ...e, acceptedTermsVersion: "report-terms.2099-01-01" })) });
   assert.equal(((await importCommunityArtifact(data, forged.bytes, { now: APPLY })) as Row).reason, "unknownTerms");
   assert.equal((await importCommunityArtifact(data, artifact.bytes, { now: APPLY })).status, "imported");
-  assert.deepEqual(one(data, "SELECT terms_version, publication_rights FROM report_terms_versions"), { terms_version: TERMS, publication_rights: "pending" },
-    "the draft stays pending: an artifact never carries rights");
+  assert.deepEqual(one(data, "SELECT terms_version, publication_rights FROM report_terms_versions"),
+    { terms_version: TERMS, publication_rights: CURRENT_REPORT_TERMS.publicationRights },
+    "the mirror's rights come from the reviewed registry in code, never from the artifact");
 });
 
 test("correction, relocation and absence cross the boundary as reviewed candidates only; no coordinate is written from them", async () => {
@@ -356,14 +357,16 @@ test("blue/green: reports, moderation, App Attest keys and rate-limit identity s
   const REPORTS = reportsD1();
 
   // The local canonical test pipeline: every repository-reviewed official/operator source, published. Its bundle bootstraps BLUE, which goes live.
+  // The community source is built blocked (the pre-approval state), so this test does not depend on the #124 decision.
   const local = new SqliteD1();
+  await blockCommunitySource(local, isoSeconds(RECEIVED));
   await importAllReviewedSources(local, isoSeconds(RECEIVED));
   await publishTiles(local, { now: isoSeconds(RECEIVED) });
   const official = [...new Set(all(local, `SELECT rel.source_id FROM tile_snapshot_spots t JOIN spot_field_provenance p ON p.spot_id = t.spot_id AND p.field = 'existence'
     JOIN source_records r ON r.record_id = p.record_id JOIN source_releases rel ON rel.release_id = r.release_id`).map((r) => r.source_id))].sort();
   assert.equal(official.length, SOURCE_ADAPTERS.length, "every repository-reviewed official/operator source publishes in the local test");
   assert.deepEqual(official, SOURCE_ADAPTERS.map((a) => a.registry.sourceId).sort());
-  const blueBundle = await buildMultiSourcePromotionBundle(local);
+  const blueBundle = await buildMultiSourcePromotionBundle(local, { registry: PRE_APPROVAL_REGISTRY });
   const BLUE = new SqliteD1(migratedSqlite());
   applyPromotionBundle(BLUE.raw, blueBundle.sql);
   const live = deployment(pki, REPORTS, BLUE, clock);
@@ -400,7 +403,7 @@ test("blue/green: reports, moderation, App Attest keys and rate-limit identity s
   assert.equal(one(local, "SELECT count(*) AS n FROM tile_snapshot_spots WHERE spot_id = ?", applied.spotId).n, 0, "#124 open: the community spot stays unpublished");
 
   // GREEN: fresh migration + promotion v3 from the local pipeline. No report-store table or private value travels.
-  const greenBundle = await buildMultiSourcePromotionBundle(local);
+  const greenBundle = await buildMultiSourcePromotionBundle(local, { registry: PRE_APPROVAL_REGISTRY });
   for (const needle of ["INSERT INTO reports", "report_moderation", "report_review", "app_attest", "report_rate_windows", "report_terms_documents",
     "community_artifact_ledger", "community_evidence_reports", ...ids, alice.keyIdBase64, bob.keyIdBase64, "submitter", INSTALL]) {
     assert.equal(greenBundle.sql.includes(needle), false, `promotion.sql carries ${needle}`);
@@ -441,8 +444,8 @@ test("blue/green: reports, moderation, App Attest keys and rate-limit identity s
   assert.throws(() => applyPromotionBundle(new SqliteD1(migratedSqlite()).raw, greenBundle.sql.replace("INSERT INTO promotion_multi_bootstrap_completions", "INSERT INTO no_such_table")));
   assert.equal(reportStoreState(REPORTS), reportsBeforeFailure, "canonical promotion failure: reports preserved");
   // Issue #124 is untouched by all of it.
-  assert.equal(COMMUNITY_PUBLICATION.state, "pending");
-  assert.equal(CURRENT_REPORT_TERMS.publicationRights, "pending");
+  assert.equal(one(local, "SELECT publication_status FROM sources WHERE source_id = ?", COMMUNITY_SOURCE_ID).publication_status, "blocked",
+    "the community publication state is untouched by the cutover and rollback");
 });
 
 test("a communityReported spot's confirmation: independence is attested in REPORTS_DB and bound to the spot's evidence in DATA_DB", async () => {
@@ -529,20 +532,21 @@ test("remote moderation needs every explicit flag, a typed production confirmati
     target: { kind: "remote", environment: "production", databaseName: "mannerpath-production-reports", databaseId: id } });
 });
 
-test("#124 stays a maintainer decision: publication pending, draft terms grant nothing, the community source is blocked", async () => {
-  assert.equal(COMMUNITY_PUBLICATION.state, "pending");
-  assert.equal(CURRENT_REPORT_TERMS.publicationRights, "pending");
+test("#124 is the maintainer's approval of a new version: the draft grants nothing, the approved version does", async () => {
+  assert.equal(COMMUNITY_PUBLICATION.state, "approved");
+  assert.equal(CURRENT_REPORT_TERMS.publicationRights, "granted");
+  assert.notEqual(CURRENT_REPORT_TERMS.version, DRAFT_TERMS_VERSION);
   const { reviewedSource } = await import("../src/pipeline/registry.ts");
-  assert.equal(reviewedSource(COMMUNITY_SOURCE_ID).publicationStatus, "blocked");
+  assert.equal(reviewedSource(COMMUNITY_SOURCE_ID).publicationStatus, "approved");
   // An old draft-consented artifact never gains rights through the boundary.
   const s = await canonicalWorld();
   const spotId = officialSpot(s.data);
-  const p1 = await report(s.reports, HASHES[0], { type: "prohibited", spotId });
-  const p2 = await report(s.reports, HASHES[1], { type: "prohibited", spotId });
+  const p1 = await report(s.reports, HASHES[0], { type: "prohibited", spotId }, { terms: DRAFT_TERMS_VERSION });
+  const p2 = await report(s.reports, HASHES[1], { type: "prohibited", spotId }, { terms: DRAFT_TERMS_VERSION });
   await acceptAndQueue(s.reports, p1, p2);
   const { reviewId } = await proposeEffectReview(s.reports, { reportIds: [p1, p2], decidedBy: "r", now: APPLY });
   await exportAndImport(s, reviewId, APPLY);
   await applyCommunityEffect(s.data, reviewId, { now: APPLY });
-  const hold = await holdCommunityEffect(s.data, reviewId, { now: APPLY, sourceApprovedInCode: true });
+  const hold = await holdCommunityEffect(s.data, reviewId, { now: APPLY });
   assert.ok(hold.status === "blocked" && hold.blockers.includes("termsNotGranted"));
 });

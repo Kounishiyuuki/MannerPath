@@ -70,7 +70,7 @@ private actor PhotoTransport: ReportHTTPTransport {
 }
 
 nonisolated private let reportID = "rp_01V64NN31G72E5KJJ5W22W1A1J"
-nonisolated private let terms = "report-terms.2026-09-30.draft"
+nonisolated private let terms = "report-terms.2026-12-24"
 nonisolated private func accepted(_ photo: String = "ph_1", state: String = "pending") -> String {
     #"{"schemaVersion":2,"photoId":"\#(photo)","reportId":"\#(reportID)","state":"\#(state)"}"#
 }
