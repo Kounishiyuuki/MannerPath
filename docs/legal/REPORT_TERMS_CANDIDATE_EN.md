@@ -50,7 +50,7 @@ Report IDs remain only in internal review-trace and migration records, not publi
 
 ## 6. Retention
 
-Based on 90 days after receipt, the design deletes/minimizes report text, pin, observation date, submitter linkage, free-text facility names and hours in the operational database.
+Based on 90 days after receipt, the design deletes/minimizes report text, pin, observation date, submitter linkage, free-text facility names and hours, and the operator's corrections to that report (name, pin, categories) in the operational database; for corrections only who corrected when remains.
 The deadline alone does not complete processing; the operator manages execution and completion.
 Receipt IDs, categorical fields, minimal review/idempotency/independent-check audit records and App Attest registrations remain separately.
 Reviewed place facts may continue to be retained and published. Earlier information may remain in D1 recovery history/backups.
@@ -68,9 +68,9 @@ Published reviewed facts are labelled “MannerPath 利用者報告（審査済�
 Contact support for access, correction, deletion or restriction requests, including the report ID if known and details.
 An ID helps locate information but is not proof of ownership. Do not email private keys, authentication data or identity documents.
 Losing original authentication information after reinstalling may prevent ownership checks or recovery. Third-party privacy/rights concerns are investigated even when ownership is hard to verify.
-Requests are considered under applicable law and confirmed facts. Personal report deletion and publication of independently confirmed place facts are separate. On a deletion request: a report still under review can be left unused (not a basis for publication); the report's text, pin and linkage are minimized on the Section 6 schedule (about 90 days after receipt) — there is currently no means to erase a single report earlier; a place fact the operator confirmed independently (official source or on site) may stay published.
-Errors, rights infringements and personal information are investigated and handled toward correction or unpublication; reflecting this in published data can take time because it needs checking and redistribution; recalling every third-party distributed copy may be impossible.
-There is no in-app deletion/history-recovery feature or automatic early/full erasure or withdrawal of already published review evidence.
+Requests are considered under applicable law and confirmed facts. Personal report deletion and publication of independently confirmed place facts are separate. On a deletion request: a report still under review can be left unused (not a basis for publication); the report's text, pin and linkage are minimized on the Section 6 schedule (about 90 days after receipt), and where the operator decides it is necessary the same minimization is applied to that report earlier (SQL minimization, not erasure from recovery history; see Section 6); a place fact the operator confirmed independently (official source or on site) may stay published.
+Errors, rights infringements and personal information are investigated; the place concerned is unpublished individually and, where needed, corrected and published again; reflecting this in published data (app, API, map tiles) can take time because it needs checking and redistribution; recalling every third-party distributed copy may be impossible.
+There is no in-app deletion/history-recovery feature, full erasure, or automatic withdrawal of already published review evidence.
 For each request, the operator checks the target, authority, use and feasible processing, and explains the action or why it cannot be taken. This does not categorically refuse legally recognized requests.
 
 ## 9. Consent and changes

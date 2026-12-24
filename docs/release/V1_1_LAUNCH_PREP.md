@@ -27,10 +27,10 @@
 | 規約の記述 | 実行できる処理 | 状態 |
 | --- | --- | --- |
 | 審査中の申請を採用しない | `reports:moderate -- decide <reportId> rejected <運営者>`、管理ツールの「却下」 | 実行可能 |
-| 申請情報を90日を基準に最小化 | 5分ごとの保持処理（`REPORT_RETENTION=cleanup`）。修正履歴の値も同時に消える（0012） | 実行可能（本番では Cron 設定後） |
-| 期限前に個別の申請だけを消去する機能はない | ADR-0021 は提案のみで未実装 | 規約に「機能はない」と明記 |
+| 申請情報と修正内容を90日を基準に最小化（第6条） | 5分ごとの保持処理（`REPORT_RETENTION=cleanup`）。修正履歴の値も同時に消える（0012） | 実行可能（本番では Cron 設定後） |
+| 必要な場合は期限前に個別の申請を同じ方法で最小化 | `reports:moderate -- redact-report <reportId> <reportId>`（PR #495、ADR-0024。保持処理と同じ文を 1 件に実行。修正内容も消える） | PR #495 のマージ後に実行可能。完全消去（ADR-0021）は未実装で、規約も約束しない |
 | 公開前の場所を取り下げる | `reports:moderate -- withdraw ca_…`（適用前の申請のみ）、`review-withdraw <reviewId>` | 実行可能 |
-| 公開中の場所を非公開にする | 利用者報告全体の公開停止（`COMMUNITY_PUBLICATION` を `suspended` にする PR → promotion）。**1か所だけを非公開にする専用コマンドはない**（`source:hold` は公式情報源の点検用） | 規約は「非公開に向けて対応」「時間がかかることがある」と記述。1か所だけの非公開手段は §9 で判断 |
+| 公開中の場所を個別に非公開にし、必要なら訂正のうえ再公開 | `reports:moderate -- spot-hold <spotId> <理由> <運営者> <operationId> <spotId>` → promotion。再公開は `spot-lift`（PR #495、DATA_DB 0035）。理由・対象・実行者・日時を記録。他の場所と公式データは変わらない | PR #495 のマージと 0035 の本番適用後に実行可能 |
 | 第三者へ配布済みのデータの回収は保証しない | — | 記述どおり |
 
 ## 2. D2 の影響確認
@@ -60,7 +60,8 @@
 >   地図で指定し確認した位置、同意した規約の版です。写真は送信できません。
 > - 不正対策のため Apple の App Attest で端末を認証し、鍵に由来する識別値を審査と不正対策に使います。アカウントは不要です。
 > - 報告は審査され、採用された事実だけが公開されます。メモ・確認日・送信日時・識別値は公開しません。
-> - 本文・位置などは受信後90日を基準に最小化します。詳しくは利用者報告規約をご覧ください。
+> - 本文・位置などと、運営者がその報告について記録した修正内容は、受信後90日を基準に最小化します。削除のご相談は
+>   問い合わせ窓口で受け付け、必要な場合は期限前に最小化します。詳しくは利用者報告規約をご覧ください。
 
 ## 4. App Store Connect の最終回答案（入力は承認後）
 
@@ -115,12 +116,27 @@ place still exists or has changed). Reports are never published immediately: eac
 and a new place is published only after the operator records an independent check (an official source or an
 on-site visit). The reporter's personal information and free-text notes are never published; only reviewed facts
 are shown, labelled "MannerPath 利用者報告（審査済み）". Photo submission is not offered. Inappropriate or incorrect
-information can be corrected or unpublished by the operator; users can contact mannerpath.support@gmail.com.
+information can be corrected or unpublished by the operator, place by place; users can report a problem with a
+listed place from its detail screen ("Report information about this place") or contact mannerpath.support@gmail.com.
 Reports use Apple App Attest; no account is required.
 ```
 
 日本語の要旨：利用者は喫煙所の情報を申請できる。申請は即時公開されない。運営者の審査と独立確認が必要。投稿者の個人情報や
-自由記述は公開しない。写真投稿機能は提供しない。不適切な情報や誤情報は訂正・非公開にできる。
+自由記述は公開しない。写真投稿機能は提供しない。不適切な情報や誤情報は場所ごとに訂正・非公開にできる。
+
+審査メモと実際の運営者機能の対応：即時公開しない＝承認と `publish-accepted`・promotion を経た場所だけがタイルに入る（ADR-0014）／
+独立確認＝新規地点の承認には独立確認の記録が必須（REPORTS_DB 0011）／個人情報・自由記述を公開しない＝成果物とタイルに
+メモ・識別値が入らない（テストで確認）／訂正・非公開＝`spot-hold`／`spot-lift`（PR #495）／写真なし＝`photoEvidenceEnabled:false`。
+
+### 4.4 UGC の審査要件（App Review Guidelines 1.2、2026-12-24 取得）との対応
+
+| 1.2 の要件 | MannerPath の対応 | 判定 |
+| --- | --- | --- |
+| 投稿前に好ましくない内容を除外する方法 | すべての申請を運営者が審査し、承認したものだけを公開する。自由記述（メモ・入力された施設名）は公開しない。公開する名称は運営者が確認して入力したものだけ | 満たす |
+| 不快な内容を報告する仕組みと迅速な対応 | 各場所の詳細画面の「この場所の情報を報告」と、サポートメール。問題のある場所は `spot-hold` で個別に非公開（PR #495） | 満たす（PR #495 のマージが前提） |
+| 悪質な利用者をサービスから遮断できること | App Attest の鍵ごとの失効（`reports:moderate -- revoke-key <keyId> abuse`）、送信数の制限、申請の一括却下（`reports:bulk-reject`）。利用者どうしのやり取りや投稿者の表示はない | 満たす |
+| 連絡先の公開 | アプリ内の連絡先とサポートページ（mannerpath.support@gmail.com） | 満たす |
+
 
 | その他 | 変更 |
 | --- | --- |
@@ -144,6 +160,7 @@ Reports use Apple App Attest; no account is required.
 | DB | ファイル | sha256 | 導入した PR |
 | --- | --- | --- | --- |
 | REPORTS_DB | `services/api/migrations-reports/0012_report_corrections.sql` | `e48c7c88145d14056e2f2238694138631836ae101e1aefc898c484a200d8546b` | #493（ADR-0023） |
+| DB | `services/api/migrations/0035_operator_spot_holds.sql` | PR #495 のマージ後の内容で確定（§6.6） | #495（ADR-0024） |
 | DB | `services/api/migrations/0034_community_reviewed_name.sql` | `49d793d89614686474930e986048a67fbcfcd14802d135803de46676027b1e6a` | #493（ADR-0023） |
 
 差分の確認：`git show 4bca605 -- services/api/migrations-reports/0012_report_corrections.sql services/api/migrations/0034_community_reviewed_name.sql`
@@ -183,12 +200,27 @@ Reports use Apple App Attest; no account is required.
 - スキーマも戻す場合は、適用前に控えた D1 Time Travel の位置へ戻す（Free は 7 日以内）。適用後に受け付けた申請も消えるため、受付開始前に限る。
 - DROP による手動の巻き戻しは行わない（REPORTS_DB は破壊的な文を置かない方針）。
 
-### 6.6 独立レビューで行うこと
+### 6.6 0035（PR #495）
+
+- **内容**：テーブル `operator_spot_holds` とトリガー 5（追記のみ・前提・解除のみ・削除禁止・`tile_snapshot_spots` への再掲載の拒否）。
+  0033 と同じ方法で、promotion の 3 つの空ターゲット検査トリガー（`promotion_bootstraps_empty_target`、
+  `promotion_multi_bootstraps_empty_target`、`promotion_v4_empty_target`）を DROP して、新しいテーブルを加えて作り直す。
+  **DROP TRIGGER は 0035 で唯一の DROP**で、データは変わらない。
+- **検証**：`make api-validate`（1586 件＋102 件）。空ターゲット検査が全 73 テーブルを含むこと、新しいテーブルに 1 行あるだけで
+  bootstrap が拒否されること、0030〜0035 をデータありの DB に適用できること（`area-migration-populated.test.ts`）、
+  非公開の動作（`community-activation.test.ts`）。
+- **既存 DB への影響**：新しいテーブルは空で作られる。タイル公開の候補条件に「有効な非公開がない」が加わるが、行がない限り結果は同じ
+  （golden の出力はテーブル一覧に空の `operator_spot_holds` が加わるだけ）。
+- **ロールバック**：旧 Worker はこのテーブルを参照しない。非公開を記録した場合は、本番には promotion で反映されるだけで、
+  本番 DB に非公開の行は送られない。
+- **sha256**：PR #495 のレビューで変更がないことを確認してから記録する。
+
+### 6.7 独立レビューで行うこと
 
 1. 6.1 のファイルの sha256 を確認し、内容を読む
 2. 結果を `services/api/release/production-migration-review.json` に追加する（`database`、`name`、`sha256`、`verdict`、`reviewedBy`）
 3. `services/api/scripts/production-v1-check.ts` の `EXPECTED_PENDING` に `0012_report_corrections.sql`（REPORTS_DB）と
-   `0034_community_reviewed_name.sql`（DB）を追加し、関係するテストを更新する
+   `0034_community_reviewed_name.sql`・`0035_operator_spot_holds.sql`（DB）を追加し、関係するテストを更新する
 4. 本番の未適用一覧は最後に 2026-11-05 に読み取りで確認したもの。本番の作業の前に `before-db` で照合する
 
 ## 7. 本番準備の手順（すべて別の本番操作の承認が必要）
@@ -198,7 +230,7 @@ Reports use Apple App Attest; no account is required.
 1. 独立レビューを記録する PR（§6）と、規約承認を反映する PR（`docs/COMMUNITY_LAUNCH_CHECKLIST.md` B：承認版の規約、`COMMUNITY_PUBLICATION`、アプリ同梱の規約、プライバシーポリシー §5、`/terms/reports/`）をマージする。
 2. `npm run production:v1-plan` を実行し、生成された `.wrangler/production-v1/worker.jsonc` を読む（R2 なし、registration paused、Cron `2-57/5 * * * *`、`REPORT_RETENTION=cleanup`）。
 3. D1 Time Travel の位置を両 DB で控える → `--stage before-db`。
-4. migration 適用：REPORTS_DB 0004〜0012、DB 0031〜0034 → `--stage after-db`。
+4. migration 適用：REPORTS_DB 0004〜0012、DB 0031〜0035 → `--stage after-db`。
 5. Secret（対話で入力し、ファイルやログに残さない）：`REPORT_SUBMITTER_PEPPER`、`RATE_LIMIT_KEY_PEPPER`。`npx wrangler deploy -c .wrangler/production-v1/worker.jsonc` → `--stage after-deploy`。受付はまだ閉じている。
 6. 受付開始（運営者の最終承認後）：`REPORT_APP_ATTEST_APP_ID` を設定し、`REPORT_REGISTRATION=enabled` でデプロイ → `--stage after-intake`。
 7. 監視：最初の 7 日は毎日 Workers Metrics（CPU・`exceededCpu`・429・5xx）、D1 の使用量、Cron の成否を確認する。停止基準に当たれば `npm run production:v1-stop`。
@@ -215,6 +247,6 @@ Reports use Apple App Attest; no account is required.
 ## 9. 運営者の判断が必要な事項（一括）
 
 1. 修正後の規約全文（`REPORT_TERMS_CANDIDATE.md`）を承認するか。版は正式承認日、施行日は受付開始日（承認時に確定）
-2. 公開中の利用者報告の場所を 1 か所だけ非公開にする手段（§1.1）：公開前に小さなコマンドを用意するか、当面は利用者報告全体の公開停止で対応するか
-3. App Privacy・年齢区分・審査メモ（§4）をこの案で入力するか
+2. PR #495（個別非公開・期限前の最小化）のマージと、0035 を含む migration の独立レビュー
+3. App Privacy・年齢区分・審査メモ（§4）は方針決定済み。入力は公開準備の最後に行う
 4. 本番の作業（migration 適用・Secret・デプロイ・受付開始）を、規約承認・独立レビュー・実機確認のあとに実施するか
