@@ -407,12 +407,15 @@ server responses, while the report body is the server's minimization boundary.)
   IDFV, IDFA, a DeviceCheck value or any other system identifier. On an App Attest deployment
   (schemaVersion 3) the abuse key is derived from the verified App Attest key instead, so changing
   `installId` neither resets the rate limit nor makes a second "independent" submitter (Issue #150).
-- `claim`: optional, **only for `missing`** (rejected for every other type), and only where `/v1/config`
-  `reports.newSpotClaims` is `true` (ADR-0012). What the reporter states about the new place:
-  `{ "spotType": required — designatedOutdoorArea | publicSmokingRoom | facilitySmokingRoom | ashtray | smokingPermittedVenue | unknown,
+- `claim`: **required for `missing`** and accepted only there among the new-place types (rejected for every other type
+  except the correction claims below); `/v1/config` `reports.newSpotClaims` is always `true` (ADR-0012). Since v1.1 (10)
+  a `missing` report without a claim, with `spotType` `unknown`, or without a non-blank `hostName` is a `400`. Rows an
+  older client stored without them stay valid and meet the same downstream gates. What the reporter states about the new place:
+  `{ "spotType": required — designatedOutdoorArea | publicSmokingRoom | facilitySmokingRoom | ashtray | smokingPermittedVenue,
   "spotSubtype"?: smokingCorner | tobaccoShopSmokingSpace (needs a known spotType), "accessType"?: public | customerOnly | facilityOnly | unknown,
   "accessDetail"?: ticketedUsersOnly (needs facilityOnly), "hostType"?: (the tile vocabulary), "environment"?, "supportsPaper"?, "supportsHeated"?,
-  "hostName"?: 1–80 characters, "hoursNote"?: 1–120 characters }`. There is no staff-only/private access value: such a
+  "hostName": required, 1–80 characters and not only whitespace — a facility name or any name that identifies the place,
+  "hoursNote"?: 1–120 characters }`. There is no staff-only/private access value: such a
   place is not a public search result. Categorical claims are facts about a place and survive redaction; `hostName` and
   `hoursNote` are personal content like `note`: shown to reviewers, minimized after 90 days, never published. A single
   report becomes a `communityReported` listing only with consent and a known `spotType`; a host type alone (a

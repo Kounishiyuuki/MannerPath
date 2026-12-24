@@ -402,7 +402,7 @@ const GOLDEN = "6c1b04d1d7552ad6ddeda50bacf7a47909f3174e4c436cff16b474fe0fe4c274
 
 test("canonical meaning: quantization, -0, Unicode normalization and consent", async () => {
   const pin = (latitude: number, longitude: number) => ReportPayloadV3.parse({ schemaVersion: 3, idempotencyKey: "0".repeat(64), type: "missing",
-    installId: INSTALL, proposedLocation: { latitude, longitude } }) as any;
+    installId: INSTALL, proposedLocation: { latitude, longitude }, claim: { spotType: "ashtray", hostName: "東口" } }) as any;
   // Pins the store quantizes to one value hash alike; -0 is 0; a pin the store can tell apart does not.
   assert.equal(await requestSha256(pin(35.123454, 139.0000001)), await requestSha256(pin(35.1234549, 139)));
   assert.equal(await requestSha256(pin(-0.000001, -0)), await requestSha256(pin(0, 0)));

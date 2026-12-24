@@ -145,7 +145,7 @@ async function reviewedNewSpot(fixedIds: boolean) {
   const a = await report(reports, HASHES[0], { type: "missing", proposedLocation: HERE, note: NOTE, observedOn: OBSERVED,
     claim: { spotType: "ashtray", hostType: "convenienceStore", hostName: HOST_NAME } }, fixedIds ? { id: `rp_${"A".repeat(26)}` } : {});
   const b = await report(reports, HASHES[1], { type: "missing", proposedLocation: { latitude: 35.69003, longitude: 139.70002 }, note: NOTE,
-    claim: { spotType: "ashtray" } }, fixedIds ? { id: `rp_${"B".repeat(26)}` } : {});
+    claim: { spotType: "ashtray", hostName: HOST_NAME } }, fixedIds ? { id: `rp_${"B".repeat(26)}` } : {});
   await acceptAndQueue(reports, a, b);
   const reviewId = await proposeNewSpotReview(reports, { reportIds: [a, b], locationReportId: a, decidedBy: "reviewer-1", now: APPLY,
     ...(fixedIds ? { newReviewId: () => `ca_${"C".repeat(26)}` } : {}) });
@@ -377,7 +377,7 @@ test("blue/green: reports, moderation, App Attest keys and rate-limit identity s
   const alice = await registerDevice(live, pki);
   const bob = await registerDevice(live, pki);
   const spotId = officialSpot(BLUE);
-  const claim = { spotType: "ashtray", hostType: "convenienceStore" };
+  const claim = { spotType: "ashtray", hostType: "convenienceStore", hostName: HOST_NAME };
   const ids: string[] = [];
   for (const [device, body] of [
     [alice, { type: "missing", proposedLocation: HERE, claim }],
@@ -450,7 +450,7 @@ test("blue/green: reports, moderation, App Attest keys and rate-limit identity s
 
 test("a communityReported spot's confirmation: independence is attested in REPORTS_DB and bound to the spot's evidence in DATA_DB", async () => {
   const s = await canonicalWorld();
-  const a = await report(s.reports, HASHES[0], { type: "missing", proposedLocation: HERE, claim: { spotType: "ashtray" } });
+  const a = await report(s.reports, HASHES[0], { type: "missing", proposedLocation: HERE, claim: { spotType: "ashtray", hostName: HOST_NAME } });
   await acceptAndQueue(s.reports, a);
   const reviewId = await proposeNewSpotReview(s.reports, { reportIds: [a], locationReportId: a, decidedBy: "r", now: APPLY, tier: "communityReported" });
   await exportAndImport(s, reviewId, APPLY);

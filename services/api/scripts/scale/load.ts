@@ -26,7 +26,7 @@ export async function loadCommunityCorpus(db: Db, reportsDb: Db, profile: Profil
     const initial = ["communityVerified", "stale", "accessRefinement", "typeRefinement"].includes(spec.scenario) ? 2 : 1;
     const claim = { spotType: "ashtray" as const, accessType: spec.scenario === "accessRefinement" ? "customerOnly" as const : "public" as const,
       hostType: ["convenienceStore", "tobaccoShop", "restaurantOrCafe", "station", "airport", "commercialBuilding", "municipality", "other"][spec.ordinal % 8] as "convenienceStore",
-      environment: "outdoor" as const };
+      environment: "outdoor" as const, hostName: PRIVATE_SENTINEL };
     for (let j = 0; j < 5; j++) {
       let type: "missing" | "exists" | "removed" | "notFound" | "moved" | "accessChanged" | "typeChanged" = j < initial ? "missing" : "exists";
       if (j >= initial) {
