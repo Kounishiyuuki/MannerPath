@@ -160,7 +160,7 @@ Reports use Apple App Attest; no account is required.
 | DB | ファイル | sha256 | 導入した PR |
 | --- | --- | --- | --- |
 | REPORTS_DB | `services/api/migrations-reports/0012_report_corrections.sql` | `e48c7c88145d14056e2f2238694138631836ae101e1aefc898c484a200d8546b` | #493（ADR-0023） |
-| DB | `services/api/migrations/0035_operator_spot_holds.sql` | PR #495 のマージ後の内容で確定（§6.6） | #495（ADR-0024） |
+| DB | `services/api/migrations/0035_operator_spot_holds.sql` | `ff65f6c73430ca062931fba0863b795a52c3910c94a2852dcb87c1f99ab21da6` | #495（ADR-0024） |
 | DB | `services/api/migrations/0034_community_reviewed_name.sql` | `49d793d89614686474930e986048a67fbcfcd14802d135803de46676027b1e6a` | #493（ADR-0023） |
 
 差分の確認：`git show 4bca605 -- services/api/migrations-reports/0012_report_corrections.sql services/api/migrations/0034_community_reviewed_name.sql`
@@ -213,9 +213,12 @@ Reports use Apple App Attest; no account is required.
   （golden の出力はテーブル一覧に空の `operator_spot_holds` が加わるだけ）。
 - **ロールバック**：旧 Worker はこのテーブルを参照しない。非公開を記録した場合は、本番には promotion で反映されるだけで、
   本番 DB に非公開の行は送られない。
-- **sha256**：PR #495 のレビューで変更がないことを確認してから記録する。
+- **sha256**：`ff65f6c7…21da6`（Codex の承認値と一致）。
 
 ### 6.7 独立レビューで行うこと
+
+> **2026-12-24 完了**：Codex（Lane 2）が 0012・0034・0035 を技術的に承認し、承認した SHA-256 とファイルの一致を確認して
+> `production-migration-review.json`（14 件）と `EXPECTED_PENDING` に記録した（PR #495、#490）。これは本番への適用の承認ではない。
 
 1. 6.1 のファイルの sha256 を確認し、内容を読む
 2. 結果を `services/api/release/production-migration-review.json` に追加する（`database`、`name`、`sha256`、`verdict`、`reviewedBy`）
