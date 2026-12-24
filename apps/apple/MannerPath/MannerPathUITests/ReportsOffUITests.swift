@@ -1,6 +1,6 @@
 import XCTest
 
-/// v1.0 Release compiles reports off (`MANNERPATH_REPORTS_ENABLED` unset). This suite runs only in the
+/// v1.0 (8) shipped with reports compiled off; from 1.1 Release sets `MANNERPATH_REPORTS_ENABLED = YES`. This suite runs only in the
 /// `reports-off` phase, whose build sets the flag to NO, and checks that browsing is whole and no report entry,
 /// report section or report wording is left behind. Screenshots are the review evidence for the release layout.
 final class K_ReportsOffUITests: MannerPathUITestCase {

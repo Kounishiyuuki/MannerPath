@@ -19,7 +19,7 @@
 手順を出力する。値はコードの定数（`scripts/production-v1-plan.ts` の `V1_PRODUCTION`）で、変更はレビュー済みの PR で行う。
 
 - 正本・申請 DB は、コミット済みの本番 ID のまま。**R2 のバインディングなし**、写真の設定なし。
-- App Attest：`production`、bundle version `8`。`REPORT_APP_ATTEST_APP_ID` はファイルに書かず Secret にする
+- App Attest：`production`、bundle version `9`（1.1。提出済みの v1.0 (8) は申請機能がビルドで無効のため対象外）。`REPORT_APP_ATTEST_APP_ID` はファイルに書かず Secret にする
   （消せば、デプロイなしで既存の鍵を含めて受付が止まる）。
 - 登録の上限：**5件/時・20件/日**（staging の半分）。申請の上限は 10件/時・50件/日（D1 トリガー、変更なし）。
 - `CHALLENGE_RATE_LIMITER`：namespace `9802`・60件/60秒（staging は 9801）。

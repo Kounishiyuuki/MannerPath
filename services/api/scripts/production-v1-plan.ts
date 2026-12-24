@@ -23,7 +23,7 @@ export const PRODUCTION_WORKER = "mannerpath-api-production";
 /** Reviewed v1.0 values (2026-11-05). Each change is a reviewed PR, not a command-line flag. */
 export const V1_PRODUCTION = {
   attestEnvironment: "production",
-  bundleVersions: "8",
+  bundleVersions: "9",
   // Half of staging's caps while CPU headroom and the limiter's 429 are unverified (§2 of the runbook).
   registrationMaxPerHour: 5,
   registrationMaxPerDay: 20,
