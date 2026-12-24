@@ -21,7 +21,7 @@ test("binds only the committed production databases, no R2, the retention cron o
   assert.equal(c.vars.REPORT_ATTESTATION, "required");
   assert.equal(c.vars.REPORT_REGISTRATION, "paused");
   assert.equal(c.vars.REPORT_APP_ATTEST_ENVIRONMENT, "production");
-  assert.equal(c.vars.REPORT_APP_ATTEST_BUNDLE_VERSIONS, "8");
+  assert.equal(c.vars.REPORT_APP_ATTEST_BUNDLE_VERSIONS, "9");
   assert.equal("REPORT_APP_ATTEST_APP_ID" in c.vars, false);
   assert.equal(Object.keys(c.vars).some((k) => /PHOTO|PEPPER/.test(k)), false);
   assert.equal(c.ratelimits[0].namespace_id === "9801", false, "staging's limiter namespace");

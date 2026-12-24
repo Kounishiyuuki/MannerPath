@@ -16,7 +16,7 @@ test("inventory reads every reviewed table and never emits personal values or im
   const reads: string[] = [];
   const readonly: Db = { prepare(sql) { reads.push(sql); assert.match(sql, /^SELECT/); return db.prepare(sql); }, async batch() { assert.fail("inventory must not write"); } };
   const result = await reportPrivacyInventory(readonly, minimizeAfter(received));
-  assert.equal(Object.values(REPORT_DATA_GROUPS).flat().length, 22);
+  assert.equal(Object.values(REPORT_DATA_GROUPS).flat().length, 23);
   assert.equal(result.coverage, "reviewed-table-set");
   assert.equal(result.groups.reports.reports, 1);
   assert.deepEqual(result.reportStatus, { notMinimized: 1, dueForMinimization: 1, minimizedSkeletons: 0 });

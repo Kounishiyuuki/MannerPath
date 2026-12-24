@@ -106,9 +106,9 @@ function applicationStatement(db: Db, content: ArtifactContent) {
   if (r.kind === "newSpot") {
     return db.prepare(
       `INSERT INTO community_reconciliation_applications
-         (application_id, claim_type, location_report_id, reconciliation_version, decided_by, decided_at, state, evidence_tier, tier_rule_version)
-       VALUES (?, 'newSpot', ?, ?, ?, ?, 'proposed', ?, ?)`,
-    ).bind(r.reviewId, r.locationReportId, r.ruleVersion, r.decidedBy, r.decidedAt, r.evidenceTier, COMMUNITY_TIER_RULE_VERSION);
+         (application_id, claim_type, location_report_id, reconciliation_version, decided_by, decided_at, state, evidence_tier, tier_rule_version, display_name)
+       VALUES (?, 'newSpot', ?, ?, ?, ?, 'proposed', ?, ?, ?)`,
+    ).bind(r.reviewId, r.locationReportId, r.ruleVersion, r.decidedBy, r.decidedAt, r.evidenceTier, COMMUNITY_TIER_RULE_VERSION, r.displayName ?? null);
   }
   if (r.kind === "effect") {
     return db.prepare(

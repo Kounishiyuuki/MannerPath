@@ -20,6 +20,8 @@ const errors = {
   confirmationLimit: '確認待ちの操作が多すぎます。2分ほど待ってから操作をやり直してください。',
   invalidDecision: '審査内容を確認できません。再読み込みして操作をやり直してください。',
   operationUnavailable: '処理を完了できませんでした。接続状態を確認して再読み込みしてください。',
+  invalidCorrection: '修正内容が正しくありません。名称は60文字以内（, と " と改行は使えません）、位置は日本国内、項目は一覧から選んでください。',
+  correctionNotApplicable: 'この投稿は修正できません（未承認・保留中で、掲載準備に進んでいない投稿だけが対象です）。',
 };
 export function adminErrorMessage(status, code) {
   if (typeof code === 'string' && Object.hasOwn(errors, code)) return errors[code];
@@ -36,4 +38,8 @@ export function adminEvidenceSummary(payload) {
 }
 export function adminDecisionSummary(payload) {
   return `${payload.photoId ? '写真' : '投稿'} ${payload.reportId}\n状態：${Object.hasOwn(states,payload.state) ? states[payload.state] : '不明'}\n理由：${Object.hasOwn(reasons,payload.reason) ? reasons[payload.reason] : '不明'}\n公開データは変更しません。`;
+}
+export function adminCorrectionSummary(payload) {
+  const pin = payload.latitude === null ? '変更なし（投稿の位置）' : `${payload.latitude}, ${payload.longitude}`;
+  return `投稿 ${payload.reportId}\n掲載名：${payload.displayName ?? '（なし：名称なしで掲載）'}\n位置：${pin}\n種類：${payload.claims?.spotType ?? '不明'}　利用条件：${payload.claims?.accessType ?? '不明'}\n投稿の原本は変更しません。修正は履歴として残り、承認・公開は行いません。`;
 }

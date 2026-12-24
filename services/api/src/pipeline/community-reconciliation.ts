@@ -132,11 +132,12 @@ interface ApplicationRow {
   state: "proposed" | "applied" | "withdrawn";
   release_id: number | null;
   evidence_tier: CommunityTier | null;
+  display_name: string | null;
 }
 
 async function readApplication(db: Db, applicationId: string): Promise<ApplicationRow> {
   const row = await db.prepare(
-    `SELECT application_id, location_report_id, reconciliation_version, state, release_id, evidence_tier
+    `SELECT application_id, location_report_id, reconciliation_version, state, release_id, evidence_tier, display_name
      FROM community_reconciliation_applications WHERE application_id = ?`,
   ).bind(applicationId).first<ApplicationRow>();
   if (!row) throw new CommunityReconciliationError(`community: application ${applicationId} does not exist`);
@@ -179,7 +180,7 @@ export async function applyCommunityApplication(
   const bytes = communityArtifact({
     applicationId, latitude: pin.proposed_latitude!, longitude: pin.proposed_longitude!, reportIds,
     version: application.reconciliation_version, termsVersion: commonTermsVersion(premises),
-    tier, independentSubmitters, claims: agreedClaims(premises),
+    tier, independentSubmitters, claims: agreedClaims(premises), displayName: application.display_name,
   });
   // No observation date: the reports' own dates are personal and minimized after 90 days (ADR-0007 §4), and
   // the review date is not an observation, so lastVerifiedAt stays unknown (ADR-0006).

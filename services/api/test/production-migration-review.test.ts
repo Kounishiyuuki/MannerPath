@@ -59,7 +59,7 @@ function observation(): Observed {
     config: { status: 200, body: { reports: { available: false } } },
     readiness: { status: 503, body: null }, photoUpload: { status: 503, error: "photoEvidenceDisabled" },
     registrationChallenge: { status: 503, error: "attestationUnavailable" },
-    buildNumbers: ["8"], terms,
+    buildNumbers: ["9"], terms,
     termsFileSha256: createHash("sha256").update(readFileSync(new URL(`../../../${terms.documentPath}`, import.meta.url))).digest("hex"),
   };
 }

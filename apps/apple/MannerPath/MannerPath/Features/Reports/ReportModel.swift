@@ -119,15 +119,16 @@ final class ReportModel {
         } catch {
             return String(localized: "Report could not be prepared.")
         }
-        if candidate.type == .missing && acceptsPhotoEvidence && photos.photos.isEmpty {
-            return String(localized: "Add at least one photo of the smoking place to submit.")
-        }
+        // Photos are optional for a new place even while photo intake is open (2026-12-24 decision, ADR-0023 rollout).
         return nil
     }
 
-    /// Photos live only in memory: after a restart, a saved new-place submission is retried only once the user has
-    /// chosen its photos again, so the report is never accepted without photos to follow it.
-    var ambiguousRetryNeedsPhotos: Bool { draft?.type == .missing && acceptsPhotoEvidence && photos.photos.isEmpty }
+    /// Photos are optional (ADR-0023 rollout), but they live only in memory: after a restart, a saved new-place
+    /// submission that had photos is retried only once the user has chosen them again, so it never loses them silently.
+    /// A submission saved without photos retries as saved.
+    var ambiguousRetryNeedsPhotos: Bool {
+        draft?.type == .missing && acceptsPhotoEvidence && (draft?.pendingSubmission?.photoCount ?? 0) > 0 && photos.photos.isEmpty
+    }
 
     /// A submission is in progress: preparing authorization counts, the draft must not change.
     var isBusy: Bool { submission == .submitting || submission == .preparingSecureSubmission || photos.busy }
@@ -363,10 +364,6 @@ final class ReportModel {
                 submission = .failed(String(localized: "New smoking places are not being accepted right now."))
                 return
             }
-            guard !acceptsPhotoEvidence || !photos.photos.isEmpty else {
-                submission = .failed(String(localized: "Add at least one photo of the smoking place to submit."))
-                return
-            }
             guard draft.acceptedTermsVersion == limits.termsVersion else {
                 submission = .failed(Self.validationMessage(.termsNotAccepted))
                 return
@@ -389,7 +386,7 @@ final class ReportModel {
                 }
                 payload = try ReportRequest.encoded(draft: draft, installId: installIDs.installID(), limits: limits)
                 if limits.submissionProtocol == .appAttestV3 {
-                    draft.pendingSubmission = ReportPendingSubmission(schemaVersion: 3, payload: payload)
+                    draft.pendingSubmission = ReportPendingSubmission(schemaVersion: 3, payload: payload, photoCount: photos.photos.count)
                     // Persist one protected atomic draft before authorization or POST. A restart uses the same
                     // payload/key, but never persists or reuses a challenge or assertion.
                     try store.save(draft)

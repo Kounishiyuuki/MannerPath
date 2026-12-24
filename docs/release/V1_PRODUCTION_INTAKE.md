@@ -19,11 +19,11 @@
 手順を出力する。値はコードの定数（`scripts/production-v1-plan.ts` の `V1_PRODUCTION`）で、変更はレビュー済みの PR で行う。
 
 - 正本・申請 DB は、コミット済みの本番 ID のまま。**R2 のバインディングなし**、写真の設定なし。
-- App Attest：`production`、bundle version `8`。`REPORT_APP_ATTEST_APP_ID` はファイルに書かず Secret にする
+- App Attest：`production`、bundle version `9`（1.1。提出済みの v1.0 (8) は申請機能がビルドで無効のため対象外）。`REPORT_APP_ATTEST_APP_ID` はファイルに書かず Secret にする
   （消せば、デプロイなしで既存の鍵を含めて受付が止まる）。
 - 登録の上限：**5件/時・20件/日**（staging の半分）。申請の上限は 10件/時・50件/日（D1 トリガー、変更なし）。
 - `CHALLENGE_RATE_LIMITER`：namespace `9802`・60件/60秒（staging は 9801）。
-- 保持処理の**未承認候補**：`REPORT_RETENTION=cleanup`、5分ごと（UTC `2-57/5 * * * *`）の cron だけ。90日の最小化を実行し、
+- 保持処理（2026-12-24：Workers Free で 5 分ごとの少量処理を維持する方針に決定。`REPORT_ACTIVATION_PLAN.md` §3.1）。以下は当初の候補の記録：`REPORT_RETENTION=cleanup`、5分ごと（UTC `2-57/5 * * * *`）の cron だけ。90日の最小化を実行し、
   未完了・失敗は cron の実行状態とログ（件数のみ）に出る。1日1回最大10件の旧案を改めた生成案で、まだ有効化していない。5分が必要との結論は未確定で、[間隔の採用ゲート](V1_RETENTION_CAPACITY.md#6-最終評価5分間隔を確定しない2026-11-09)を閉じるまでdeployしない。
 - **規約のゲート**：現行の規約が草案、または公開権利が `granted` でない間は、App ID の設定と登録の開放を出力せず
   `BLOCKED` を表示して終了コード 2 を返す。草案への過去の同意は、どの版の承認でも公開権利にならない

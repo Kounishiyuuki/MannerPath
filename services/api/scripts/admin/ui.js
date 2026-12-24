@@ -109,7 +109,7 @@ function renderDetail(){
   step2.append(el("p","STEP 2","step-label"),el("h2","喫煙所情報の確認"),el("p","位置・利用条件・投稿内容と重複候補を確認して、投稿の審査結果を保存します。","step-description"));
   const evidence=el("div",undefined,"evidence");
   const facts=panel("利用条件・投稿内容");const dl=el("dl");[["投稿種別",r.report_type],["喫煙所の種類",r.claim_spot_type],["詳細分類",r.claim_spot_subtype],["利用条件",r.claim_access_type],["条件の詳細",r.claim_access_detail],["施設種別",r.claim_host_type],["屋内・屋外",r.claim_environment],["紙巻きたばこ",r.claim_supports_paper],["加熱式たばこ",r.claim_supports_heated],["利用時間",r.claim_hours_note],["観察日",r.observed_on]].forEach(([k,v])=>dl.append(el("dt",k),el("dd",human(v))));facts.append(dl,el("h3","投稿者の説明（非公開）"),el("p",r.note||"記載なし","note"));
-  evidence.append(mapPanel(r,detail.duplicates||[]),facts);step2.append(evidence,...(r.report_type==="missing"?[evidencePanel()]:[]),reviewPanel());root.append(step1,step2);
+  evidence.append(mapPanel(r,detail.duplicates||[]),facts);step2.append(evidence,correctionPanel(),...(r.report_type==="missing"?[evidencePanel()]:[]),reviewPanel());root.append(step1,step2);
   root.append(disclosure("投稿ID・技術情報",el("p",r.report_id,"code")),disclosure("審査履歴",historyPanel()),disclosure("承認後の掲載フロー",el("p","承認だけでは一般公開されません。既存CLIでレビュー・sanitized artifact の作成・品質検証を行い、別の明示操作で promotion します。この画面から公開データへの書き込みはできません。")));
   refreshApprovalEligibility();
 }
@@ -163,6 +163,36 @@ async function fetchPhoto(id,img,epoch,viewUntil){
   }catch{if(epoch===requestEpoch)img.replaceWith(el("p","写真を取得できませんでした。期限・削除状態を再確認してください。","muted"));}
 }
 function reviewPanel(){const p=panel("投稿の審査","review");const reason=picker(["confirmed","insufficientDetail","contradictedBySource","duplicateOfExistingReport","outOfScope","abuse","unspecified"],"投稿の審査理由");const reasonLabel=el("label","投稿の審査理由");reasonLabel.append(reason);p.append(reasonLabel);const label=el("label");const check=el("input");check.type="checkbox";check.id="privacy-check";label.append(check,document.createTextNode(" 写真内の顔・ナンバープレート、利用条件・喫煙許可を確認しました。"));p.append(label,el("p","灰皿の存在だけでは喫煙許可の根拠になりません。新規地点は自動承認されず、独立した確認の記録がない限り承認できません。","muted"));const actions=el("div",undefined,"actions");[["承認","accepted","primary"],["保留","needsInfo",""],["却下","rejected","danger"],["重複として処理","duplicate",""]].forEach(([name,state,cls])=>{const b=actionButton(name,()=>{if(state==="needsInfo"&&reason.value==="confirmed")reason.value="insufficientDetail";decide(state,state==="duplicate"?"duplicateOfExistingReport":reason.value,undefined,check.checked);},cls);b.dataset.write="true";if(state==="accepted"){b.dataset.reportAccept="true";b.dataset.blocked=String(requiresApprovedPhoto());b.disabled=busy||session.readOnly||requiresApprovedPhoto();}actions.append(b);});const hint=el("p","新規地点の承認には、公式情報源または現地確認の記録（下の「独立した確認の記録」）が必要です。投稿者の説明だけでは承認できません。","muted");hint.id="approval-photo-hint";hint.hidden=!requiresApprovedPhoto();p.append(actions,hint);if(session.readOnly)p.append(el("p","現在は読み取り専用です。","muted"));return p;}
+// ADR-0023: the operator's reviewed values. The reporter's original above is never edited; each save is a new history row.
+const CLAIM_FIELDS=[["spotType","喫煙所の種類",["designatedOutdoorArea","publicSmokingRoom","facilitySmokingRoom","ashtray","smokingPermittedVenue","unknown"]],
+ ["spotSubtype","詳細分類",["smokingCorner","tobaccoShopSmokingSpace"]],["accessType","利用条件",["public","customerOnly","facilityOnly","unknown"]],
+ ["accessDetail","条件の詳細",["ticketedUsersOnly"]],["hostType","施設種別",["municipality","station","airport","commercialBuilding","convenienceStore","tobaccoShop","restaurantOrCafe","other","unknown"]],
+ ["environment","屋内・屋外",["indoor","outdoor","covered","unknown"]],["supportsPaper","紙巻きたばこ",["yes","no","unknown"]],["supportsHeated","加熱式たばこ",["yes","no","unknown"]]];
+function correctionPanel(){
+  const p=panel("掲載内容の修正（運営者）","correction");const r=detail.report;const list=detail.corrections||[];const current=detail.effectiveCorrection;
+  p.append(el("p","掲載名・位置・分類を、公式情報源や現地確認に基づいて修正します。投稿の原本は変更されず、保存ごとに履歴が残ります。掲載されるのは承認後、ここで保存した内容です。","muted"));
+  if(list.length){const ol=el("ol",undefined,"history");list.forEach(c=>ol.append(el("li",`${time(c.correctedAt)} · ${c.correctedBy} · ${c.clearedAt?"保持期限により内容を消去":`${c.displayName??"（名称なし）"} · ${c.latitude===null?"位置は投稿のまま":`${c.latitude}, ${c.longitude}`} · ${human(c.claims.spotType)} / ${human(c.claims.accessType)}`}`)));p.append(ol);}
+  else p.append(el("p","修正はありません（承認すると投稿の内容のまま、名称なしで掲載準備に進みます）。","muted"));
+  if(!["pending","needsInfo"].includes(r.state)||r.reconciliation_state!=="notQueued"||session.readOnly)return p;
+  const claim=k=>current?current.claims[k]:r[`claim_${k.replace(/[A-Z]/g,m=>"_"+m.toLowerCase())}`];
+  // Never prefilled from the reporter's text (ADR-0023): only a name the operator types or already saved is published.
+  const name=el("input");name.id="correction-name";name.maxLength=60;name.value=current?.displayName??"";name.dataset.write="true";
+  const nameLabel=el("label","掲載名（運営者が確認した名称を入力。60文字以内。, \" 改行は不可。空欄なら名称なし）");nameLabel.append(name);
+  p.append(el("p",`申請者の入力（参考・非公開）：${r.claim_host_name||"記載なし"}`,"muted"));
+  const lat=el("input");lat.inputMode="decimal";lat.value=String(current?.latitude??r.proposed_latitude??"");lat.dataset.write="true";
+  const lon=el("input");lon.inputMode="decimal";lon.value=String(current?.longitude??r.proposed_longitude??"");lon.dataset.write="true";
+  const latLabel=el("label","緯度");latLabel.append(lat);const lonLabel=el("label","経度");lonLabel.append(lon);p.append(nameLabel,latLabel,lonLabel);
+  const selects={};
+  for(const [key,label,values] of CLAIM_FIELDS){const sel=el("select");const none=el("option","（未指定）");none.value="";sel.append(none);
+    values.forEach(v=>{const o=el("option",human(v));o.value=v;sel.append(o);});sel.value=claim(key)??"";sel.dataset.write="true";selects[key]=sel;
+    const l=el("label",label);l.append(sel);p.append(l);}
+  const save=actionButton("修正を保存",()=>saveCorrection(name.value.trim(),lat.value.trim(),lon.value.trim(),selects));save.dataset.write="true";p.append(save);return p;
+}
+async function saveCorrection(name,lat,lon,selects){if(busy)return;
+  const both=lat!==""&&lon!=="";if((lat==="")!==(lon==="")||(both&&(!Number.isFinite(Number(lat))||!Number.isFinite(Number(lon))))){message("緯度と経度は両方とも数値で入力してください。");return;}
+  const claims=Object.fromEntries(Object.entries(selects).map(([k,s])=>[k,s.value||null]));
+  const payload={reportId:selected,displayName:name||null,latitude:both?Number(lat):null,longitude:both?Number(lon):null,claims,expectedVersion:detail.version,operationId:crypto.randomUUID()};
+  await confirmAndSave("/api/correction/confirm","/api/correction/record",payload,"修正を保存しました。投稿はまだ承認されていません。");}
 const bases={officialSource:"公式情報源を確認",siteVisit:"現地で確認"};
 function evidencePanel(){
   const p=panel("独立した確認の記録","evidence-record");const checks=detail.evidenceChecks||[];

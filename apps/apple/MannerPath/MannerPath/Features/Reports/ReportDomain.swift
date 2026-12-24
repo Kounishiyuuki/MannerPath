@@ -134,6 +134,8 @@ nonisolated struct ReportPendingSubmission: Codable, Equatable, Sendable {
     var ownerKeyHash: String? = nil
     /// A definitive idempotency refusal remains terminal after restarting the app.
     var terminalFailure: String? = nil
+    /// Photos chosen when this submission was saved (photos stay in memory only). Nil in drafts saved before 1.1.
+    var photoCount: Int? = nil
 }
 
 nonisolated struct ReportDraft: Codable, Equatable, Sendable {

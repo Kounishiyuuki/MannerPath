@@ -42,7 +42,7 @@ function harness(photos:object[]=[],readOnly=false){
   const calls:unknown[][]=[];
   const document={createElement:(tag:string)=>new Node(tag),createTextNode:(s:string)=>{const n=new Node('#text');n.text=s;return n;},getElementById:(id:string)=>all(page).find(n=>n.id===id),querySelectorAll:(s:string)=>page.querySelectorAll(s),querySelector:(s:string)=>page.querySelector(s),addEventListener:()=>{}};
   const report={report_id:'report-a',report_type:'missing',state:'pending',claim_host_name:'駅前の施設',claim_access_detail:'店舗利用者は営業時間内に利用できます。',note:'長い日本語の説明です。',received_at:'2026-01-01T00:00:00Z'};
-  const context={document,window:{addEventListener:()=>{}},URL,Date,Number,setTimeout,clearTimeout,fetch:async()=>({ok:true,blob:async()=>({type:'image/png'})}),adminErrorMessage:()=>'',calls,fixture:{report,photos,duplicates:[],history:[],version:3},readOnly};
+  const context={document,window:{addEventListener:()=>{}},crypto,URL,Date,Number,setTimeout,clearTimeout,fetch:async()=>({ok:true,blob:async()=>({type:'image/png'})}),adminErrorMessage:()=>'',calls,fixture:{report,photos,duplicates:[],history:[],version:3},readOnly};
   runInNewContext(source+`\nsession={readOnly};selected='report-a';detail=fixture;originalFetchPhoto=fetchPhoto;fetchPhoto=()=>{};decide=(...args)=>calls.push(args);renderDetail();`,context);
   const root=document.getElementById('detail')!;
   return {root,page,calls,get:(id:string)=>document.getElementById(id)!,run:(js:string)=>runInNewContext(js,context),button:(name:string)=>root.querySelectorAll('button').find(n=>n.textContent===name)!};
@@ -142,3 +142,17 @@ test('next navigation follows refreshed queue order and is blocked during saves'
     assert.equal(ui.button('写真を却下').disabled,false);
   }
  });
+test('correction form never prefills the reporter\'s facility name; a pin-only save publishes no name',async()=>{
+  const h=harness();
+  h.run(`detail.report.reconciliation_state='notQueued';detail.corrections=[];detail.effectiveCorrection=null;
+    confirmAndSave=(confirmPath,savePath,payload)=>calls.push(['save',savePath,payload]);renderDetail();`);
+  assert.equal(h.get('correction-name').value,'','the name field starts empty');
+  assert.match(h.root.textContent,/申請者の入力（参考・非公開）：駅前の施設/);
+  await h.button('修正を保存').click();
+  const saved=h.calls.find(c=>c[0]==='save') as [string,string,{displayName:unknown;latitude:number}];
+  assert.equal(saved[1],'/api/correction/record');
+  assert.equal(saved[2].displayName,null,'the reporter\'s text is not saved as the published name');
+  assert.equal(saved[2].latitude,null,'no pin entered keeps the reporter\'s pin');
+  h.run(`detail.effectiveCorrection={displayName:'確認済みの名称',latitude:null,longitude:null,claims:{}};renderDetail();`);
+  assert.equal(h.get('correction-name').value,'確認済みの名称','an operator-saved name is kept for the next edit');
+});

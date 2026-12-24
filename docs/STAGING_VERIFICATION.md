@@ -2,7 +2,7 @@
 
 [Photo staging preparation and operator runbook](release/V1_PHOTO_STAGING_RUNBOOK.md) consolidates isolated settings, migration checkpoints, physical-device scenarios and rollback; remote execution still requires separate approval.
 
-Scope: report-store migrations 0003 → 0004 → 0005 → 0006 → 0007 → 0008 → 0009 → 0010 → 0011, App Attest registration/assertion,
+Scope: report-store migrations 0003 → 0004 → 0005 → 0006 → 0007 → 0008 → 0009 → 0010 → 0011 → 0012, App Attest registration/assertion,
 schema v3 ownership/idempotency/atomic budget, revocation, bulk rejection, retention/overdue detection,
 registration pause and challenge limiter. This is readiness for a **separately authorized maintainer run**.
 No remote deploy, migration, Secret registration/change or Cloudflare production operation is performed
@@ -92,7 +92,7 @@ replace or switch REPORTS_DB to recover. Never modify already applied migration 
    exactly 0001–0003. Any partial/mismatched state or transport failure: STOP, investigate read-only; never
    blindly replay. A completed import is not replayed even after a lost response.
 4. Then apply normal 0004 (idempotency/atomic budget), 0005 (key revocation), 0006 (bulk audit),
-   0007 (photo deletion attempts), 0008 (admin review audit), 0009 (new-spot photo gate), 0010 (early-erasure fence), 0011 (independent-check record and new-spot export gate) in order.
+   0007 (photo deletion attempts), 0008 (admin review audit), 0009 (new-spot photo gate), 0010 (early-erasure fence), 0011 (independent-check record and new-spot export gate), 0012 (operator corrections, ADR-0023) in order.
    Verify full ledger, FK checks and tested constraints. The 0003 verifier deliberately refuses the later
    full schema; use the migration ledger and full-stream checks at this point. It must not be called as a
    post-full-stream verifier. See [recovery runbook](../services/api/REPORTS_MIGRATION_RECOVERY.md).
@@ -121,7 +121,7 @@ node --experimental-strip-types --experimental-sqlite --no-warnings --test \
 ```
 
 The new local D1 test creates only its own temporary config/storage, forces `--local` and
-`remoteBindings:false`, rehearses 0001/0002 → exact 0003 import → 0004–0011, checks ledger/FKs and
+`remoteBindings:false`, rehearses 0001/0002 → exact 0003 import → 0004–0012, checks ledger/FKs and
 uses the real workerd D1 binding from the Node-executed Worker route handler. It does **not** run the
 complete deployed Worker/edge stack or Cloudflare remote D1. Generated PKI and low test budgets are
 synthetic and do not authorize staging values. SQL-trigger failure and batch rollback are checked locally.
@@ -160,7 +160,7 @@ reviewed staging resources and a staging-targeted client. Stop at the first unex
 
 1. Confirm account, Worker name, environment and distinct IDs without logging credentials; review B1/B2
    configuration. Stage only 0001/0002 for a new report store, use the guarded 0003 import sequence above,
-   then apply 0004–0011. Complete reviewed canonical promotion separately. Do not copy production data.
+   then apply 0004–0012. Complete reviewed canonical promotion separately. Do not copy production data.
 2. Deploy staging with registration paused, retention off and no App Attest activation Secrets. Readiness
    must be complete and GET-only smoke must say unavailable. Verify no invocation/request-body logging.
 3. A maintainer sets separate staging peppers and actual client App Attest values interactively; validates

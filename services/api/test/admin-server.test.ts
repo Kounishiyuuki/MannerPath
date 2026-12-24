@@ -132,3 +132,26 @@ test('read-only sessions cannot record independent checks',async t=>{
   const r=await f.call('/api/evidence/confirm',{reportId:f.ids[0],basis:'siteVisit',checkedOn:'2026-11-02',placeConfirmed:true,expectedVersion:'x',operationId:crypto.randomUUID()},f.auth);
   assert.deepEqual([r.status,(await r.json() as any).error],[403,'readOnly']);
 });
+test('corrections use their own confirmation, keep the original, show history and lock after approval',async t=>{
+  const f=await fixture(t);const id=f.ids[0];
+  const detail=async()=>await (await f.call('/api/reports/'+id,undefined,f.auth)).json() as any;
+  const before=await detail();
+  const claims={spotType:'designatedOutdoorArea',spotSubtype:null,accessType:'public',accessDetail:null,hostType:'station',environment:'outdoor',supportsPaper:'yes',supportsHeated:'unknown'};
+  const payload={reportId:id,displayName:'上野駅東口 指定喫煙所',latitude:35.7123,longitude:139.7774,claims,expectedVersion:before.version,operationId:crypto.randomUUID()};
+  assert.equal((await f.call('/api/correction/confirm',{...payload,note:'free text'},f.auth)).status,400);
+  const prepared=await (await f.call('/api/correction/confirm',payload,f.auth)).json() as any;
+  assert.match(prepared.summary,/上野駅東口 指定喫煙所/);assert.match(prepared.summary,/原本は変更しません/);
+  assert.equal((await f.call('/api/decide',{reportId:id,state:'accepted',reason:'confirmed',expectedVersion:payload.expectedVersion,operationId:payload.operationId,privacyChecked:true,confirmationToken:prepared.confirmationToken},f.auth)).status,403,'a correction confirmation cannot commit a decision');
+  const bad={...payload,displayName:'a,b',operationId:crypto.randomUUID()};
+  const badToken=(await (await f.call('/api/correction/confirm',bad,f.auth)).json() as any).confirmationToken;
+  const refused=await f.call('/api/correction/record',{...bad,confirmationToken:badToken},f.auth);
+  assert.deepEqual([refused.status,(await refused.json() as any).error],[400,'invalidCorrection']);
+  assert.equal((await f.call('/api/correction/record',{...payload,confirmationToken:prepared.confirmationToken},f.auth)).status,200);
+  const after=await detail();
+  assert.equal(after.corrections.length,1);assert.equal(after.effectiveCorrection.displayName,'上野駅東口 指定喫煙所');
+  assert.deepEqual([after.report.proposed_latitude,after.report.claim_spot_type],[before.report.proposed_latitude,before.report.claim_spot_type]);
+});
+test('read-only sessions cannot record corrections',async t=>{
+  const f=await fixture(t,true);
+  assert.equal((await f.call('/api/correction/confirm',{reportId:f.ids[0]},f.auth)).status,403);
+});

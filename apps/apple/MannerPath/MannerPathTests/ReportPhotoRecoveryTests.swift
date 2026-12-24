@@ -238,6 +238,20 @@ struct ReportPhotoRecoveryTests {
         #expect(await reports.sent().count == 1)
     }
 
+    @Test func photosAreOptionalForANewPlaceAndAPhotoLessSubmissionRetriesAsSaved() async throws {
+        let reports = RecoveryReports(dropFirst: true)
+        let first = await launch(reports: reports)
+        #expect(first.acceptsPhotoEvidence)
+        await submitNewSpot(first, photos: 0)
+        #expect(first.submission == .ambiguous, "a new place is sent without photos while photo intake is open")
+        let second = await launch(reports: reports)
+        #expect(!second.ambiguousRetryNeedsPhotos && second.canRetryAmbiguous, "no photos were chosen, so none are asked for")
+        await second.retryAmbiguous()
+        guard case .accepted = second.submission else { Issue.record("not accepted: \(second.submission)"); return }
+        let sent = await reports.sent()
+        #expect(sent.count == 2 && sent[0] == sent[1])
+    }
+
     @Test func lostReportAnswerRetriesTheSameSubmissionOnlyAfterPhotosAreChosenAgain() async throws {
         let reports = RecoveryReports(dropFirst: true)
         let first = await launch(reports: reports)

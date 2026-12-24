@@ -34,9 +34,9 @@ struct ReportFormView: View {
                 }
                 Section {
                     if isMissing, asksForPhotos {
-                        Text("Know a smoking place missing from the map? Choose its location, add photos and tell us what you know. Approved information is added after review.")
+                        Text("Know a smoking place missing from the map? Choose its location, add photos if you can and tell us what you know. Approved information is added after review.")
                             .accessibilityIdentifier("report.newPlace.introduction")
-                        Text("Location, 1–3 photos and agreement to the terms are required. Other details can stay unknown. Closing this form keeps your draft; photos stay only until the app closes.")
+                        Text("Location and agreement to the terms are required. Up to 3 photos are optional and help the review. Other details can stay unknown. Closing this form keeps your draft; photos stay only until the app closes.")
                             .font(.footnote).foregroundStyle(.secondary)
                     } else if isMissing {
                         // v1.0: no photos (scope change 2026-11-02); the photo steps return when photo intake opens.
@@ -145,7 +145,7 @@ struct ReportFormView: View {
 
                     // New-place photos come before optional details. The deployment/consent gate is unchanged.
                     if isMissing, asksForPhotos {
-                        ReportPhotoSection(photos: model.photos, required: true)
+                        ReportPhotoSection(photos: model.photos, required: false)
                             .disabled(isSubmitting)
                     }
 
@@ -434,7 +434,7 @@ struct ReportFormView: View {
     }
 
     private var newSpotNeedsPhotos: Bool {
-        isMissing && (!model.acceptsNewSpotProposals || (model.acceptsPhotoEvidence && model.photos.photos.isEmpty))
+        isMissing && !model.acceptsNewSpotProposals
     }
 
     /// Photo steps only while photo evidence is active (v1.1); v1.0 builds never offer them.

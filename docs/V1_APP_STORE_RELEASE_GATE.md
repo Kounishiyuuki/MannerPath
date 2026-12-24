@@ -97,6 +97,11 @@ candidate, with the evidence each row names. A sign-off never marks a row whose 
 
 ## 4. Report activation gate (separate, after v1.0)
 
+> **Superseded for 1.1 by [release/REPORT_ACTIVATION_PLAN.md](release/REPORT_ACTIVATION_PLAN.md) §3 (2026-12-24):** five
+> required items; D11 pre-proof, a staging E2E rerun and the full device session C are replaced by monitoring on
+> Workers Free, reuse of the 2026-11-05 evidence and one end-to-end device run. Retention keeps the 5-minute bounded
+> cron. Photo-backed reports are deferred (no Workers Paid).
+
 Activation of the existing report capability requires, as one work unit and one sign-off: #124 terms + D1–D12,
 P03 retention operation, edge rate limit, App Attest live proof on the signed build (old G14 part), device run
 session C, privacy/age-rating/policy updates for report collection, and `RELEASE_CHECKLIST.md` §4 "before report

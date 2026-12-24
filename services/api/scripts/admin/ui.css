@@ -54,3 +54,4 @@ dl{grid-template-columns:minmax(90px,30%) minmax(0,1fr);gap:12px}dt{font-weight:
 }
 .evidence-record label{display:block;margin:12px 0}.evidence-record select,.evidence-record input[type=url],.evidence-record input[type=date]{display:block;max-width:100%;margin-top:4px;border:1px solid #c7d6ce;border-radius:5px;padding:7px}.evidence-record input[type=url]{width:100%}
 .evidence-record label[hidden]{display:none}
+.correction label{display:block;margin:12px 0}.correction select,.correction input{display:block;max-width:100%;margin-top:4px;border:1px solid #c7d6ce;border-radius:5px;padding:7px}.correction input#correction-name{width:100%}

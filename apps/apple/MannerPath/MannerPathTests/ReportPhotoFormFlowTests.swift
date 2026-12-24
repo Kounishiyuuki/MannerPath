@@ -114,7 +114,7 @@ struct ReportPhotoFormFlowTests {
         model.saveDraft(draft)
         #expect(model.submissionReadinessMessage == String(localized: "Read and agree to the report terms before submitting."))
         model.setTermsAccepted(true)
-        #expect(model.submissionReadinessMessage == String(localized: "Add at least one photo of the smoking place to submit."))
+        #expect(model.submissionReadinessMessage == nil, "photos are optional")
         model.photos.add(image())
         #expect(model.draft?.claim?.spotType == "unknown", "Not sure remains a valid answer")
         #expect(model.submissionReadinessMessage == nil)
@@ -183,13 +183,10 @@ struct ReportPhotoFormFlowTests {
         #expect(model.acceptsPhotoEvidence)
     }
 
-    @Test func newPlaceNeedsAPhotoAndConsentBeforeSubmitting() async {
+    @Test func newPlaceNeedsConsentButNoPhotoBeforeSubmitting() async {
         let (model, reports, _) = await model()
         #expect(model.acceptsPhotoEvidence)
         newSpot(model, photos: 0)
-        await model.submit()
-        #expect(model.submission == .failed(String(localized: "Add at least one photo of the smoking place to submit.")))
-        model.photos.add(image())
         model.setTermsAccepted(false)
         await model.submit()
         #expect(model.submission == .failed(String(localized: "Read and agree to the report terms before submitting.")))
