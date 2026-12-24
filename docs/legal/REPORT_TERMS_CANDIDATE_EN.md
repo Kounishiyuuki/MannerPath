@@ -68,8 +68,8 @@ Published reviewed facts are labelled “MannerPath 利用者報告（審査済�
 Contact support for access, correction, deletion or restriction requests, including the report ID if known and details.
 An ID helps locate information but is not proof of ownership. Do not email private keys, authentication data or identity documents.
 Losing original authentication information after reinstalling may prevent ownership checks or recovery. Third-party privacy/rights concerns are investigated even when ownership is hard to verify.
-Requests are considered under applicable law and confirmed facts. Personal report deletion and publication of independently confirmed place facts are separate: on a deletion request the report's text, pin and linkage are minimized, but a place fact the operator confirmed independently (official source or on site) may stay published.
-Errors, rights infringements and personal information are investigated and corrected or unpublished; recalling every third-party distributed copy may be impossible.
+Requests are considered under applicable law and confirmed facts. Personal report deletion and publication of independently confirmed place facts are separate. On a deletion request: a report still under review can be left unused (not a basis for publication); the report's text, pin and linkage are minimized on the Section 6 schedule (about 90 days after receipt) — there is currently no means to erase a single report earlier; a place fact the operator confirmed independently (official source or on site) may stay published.
+Errors, rights infringements and personal information are investigated and handled toward correction or unpublication; reflecting this in published data can take time because it needs checking and redistribution; recalling every third-party distributed copy may be impossible.
 There is no in-app deletion/history-recovery feature or automatic early/full erasure or withdrawal of already published review evidence.
 For each request, the operator checks the target, authority, use and feasible processing, and explains the action or why it cannot be taken. This does not categorically refuse legally recognized requests.
 
@@ -91,7 +91,8 @@ Planned public terms URL: https://kounishiyuuki.github.io/MannerPath/terms/repor
 
 ## 12. Conditions for using MannerPath data
 
-1. Bulk automated retrieval, redistribution as a database, or commercial use of MannerPath data (reviewed facts from user reports and other data MannerPath creates or reviews itself, provided through the app, API, map tiles or the public site) requires the operator's prior permission. Ask through the contact in Section 11.
-2. This does not restrict ordinary viewing in the app, referring to or mentioning individual places, or any use permitted by law. No right is claimed in facts themselves, such as a place's position or state.
-3. Information based on data published by municipalities and others (open data) may be used under the license shown for its source (for example CC BY 4.0); paragraphs 1–2 do not restrict that use. Sources and licenses are shown in the app's "Sources and attribution" and on each place's detail screen.
-4. Permitted or lawful use of MannerPath data must show the attribution “MannerPath 利用者報告（審査済み）”.
+1. This section tells anyone using the place information provided through the app, API, map tiles or the public site ("MannerPath data") the conditions of use. The operator asks for these conditions only to the extent of rights it holds under law.
+2. Bulk automated retrieval, redistribution as a database, or commercial use of MannerPath data requires the operator's prior permission. Ask through the contact in Section 11.
+3. This does not restrict ordinary viewing in the app, referring to or mentioning individual places, or any use permitted by law or by the original source's license. No right is claimed in facts themselves, such as a place's position or state.
+4. Information based on data published by municipalities and others may be used under the license shown for its source (for example CC BY 4.0). Sources and licenses are shown in the app's "Sources and attribution" and on each place's detail screen.
+5. When using MannerPath data under the operator's permission, follow the permission's conditions and show the attribution of the information concerned ("MannerPath 利用者報告（審査済み）" for information from user reports; for information from official and other sources, that source's attribution as shown in the app). This does not restrict use permitted by law or by the original source's license.
