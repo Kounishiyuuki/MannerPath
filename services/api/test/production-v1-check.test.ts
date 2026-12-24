@@ -65,9 +65,9 @@ test("after-intake never passes on the draft terms, and on approved terms is UNV
 test("before-db: exactly the expected unapplied migrations on both databases, each approved by Lane 2 for its exact bytes", () => {
   assert.equal(result(evaluate("before-db", base({ pending: expected, reviews: allReviews() }))), "PASS");
   assert.equal(failed("before-db", base({ pending: expected })).length, 2 + EXPECTED_PENDING.DB.length + EXPECTED_PENDING.REPORTS_DB.length, "no review rows is not approval");
-  assert.equal(failed("before-db", base({ pending: expected, reviews: allReviews({ sha256: "b".repeat(64) }) })).length, 11, "changed bytes");
-  assert.equal(failed("before-db", base({ pending: expected, reviews: allReviews({ verdict: "rejected" }) })).length, 11);
-  assert.equal(failed("before-db", base({ pending: expected, reviews: allReviews({ reviewedBy: "" }) })).length, 11);
+  assert.equal(failed("before-db", base({ pending: expected, reviews: allReviews({ sha256: "b".repeat(64) }) })).length, EXPECTED_PENDING.DB.length + EXPECTED_PENDING.REPORTS_DB.length, "changed bytes");
+  assert.equal(failed("before-db", base({ pending: expected, reviews: allReviews({ verdict: "rejected" }) })).length, EXPECTED_PENDING.DB.length + EXPECTED_PENDING.REPORTS_DB.length);
+  assert.equal(failed("before-db", base({ pending: expected, reviews: allReviews({ reviewedBy: "" }) })).length, EXPECTED_PENDING.DB.length + EXPECTED_PENDING.REPORTS_DB.length);
   // Nothing pending is not the expected initial state either.
   assert.equal(failed("before-db", base({ reviews: allReviews() })).length, 2);
   for (const db of ["DB", "REPORTS_DB"] as const) {

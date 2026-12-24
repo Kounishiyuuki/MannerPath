@@ -27,14 +27,16 @@ export const APP_ID = "REPORT_APP_ATTEST_APP_ID";
 type Database = "DB" | "REPORTS_DB";
 const DATABASES: Database[] = ["DB", "REPORTS_DB"];
 /**
- * The unapplied migrations seen read-only on 2026-11-05. before-db accepts exactly these, so a migration added to
- * main later, or one applied out of band, stops the launch instead of riding along.
+ * The unapplied migrations seen read-only on 2026-11-05, plus REPORTS_DB 0012 and DB 0034/0035 added on main since
+ * (independently reviewed 2026-12-24, Issue #490). before-db accepts exactly these, so a migration added to main
+ * later, or one applied out of band, stops the launch instead of riding along.
  */
 export const EXPECTED_PENDING: Record<Database, string[]> = {
-  DB: ["0031_derived_coordinate_evidence_guards.sql", "0032_location_precision_v2.sql", "0033_spot_evidence_holds.sql"],
+  DB: ["0031_derived_coordinate_evidence_guards.sql", "0032_location_precision_v2.sql", "0033_spot_evidence_holds.sql",
+    "0034_community_reviewed_name.sql", "0035_operator_spot_holds.sql"],
   REPORTS_DB: ["0004_report_idempotency.sql", "0005_app_attest_key_revocation.sql", "0006_bulk_report_rejection.sql",
     "0007_photo_deletion_attempts.sql", "0008_admin_review_audit.sql", "0009_new_spot_photo_gate.sql",
-    "0010_new_spot_photo_erasure_window.sql", "0011_new_spot_independent_evidence.sql"],
+    "0010_new_spot_photo_erasure_window.sql", "0011_new_spot_independent_evidence.sql", "0012_report_corrections.sql"],
 };
 const CLOSED_STAGES: Stage[] = ["before-db", "after-db", "after-deploy", "stopped"];
 
