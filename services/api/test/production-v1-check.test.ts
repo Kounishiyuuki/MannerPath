@@ -77,7 +77,7 @@ test("before-db: exactly the expected unapplied migrations on both databases, ea
     assert.equal(failed("before-db", base({ pending: missing, reviews: allReviews() })).length, 1);
   }
   const duplicate = [...allReviews(), allReviews()[0]];
-  assert.equal(failed("before-db", base({ pending: expected, reviews: duplicate })).length, 2, "a duplicated review row");
+  assert.equal(failed("before-db", base({ pending: expected, reviews: duplicate })).length, 1, "a duplicated review row fails its per-file approval");
   assert.equal(failed("after-db", base({ pending: expected })).length, 2);
 });
 

@@ -72,9 +72,12 @@ test("the real preflight accepts this reviewed artifact only for the exact pendi
   assert.ok(evaluate("before-db", o).every(([, outcome]) => outcome === "pass"));
   const fails = (value: Observed) => evaluate("before-db", value).some(([, outcome]) => outcome === "fail");
   assert.ok(fails({ ...o, fileSha256: () => "0".repeat(64) }), "changed SQL bytes are unapproved");
-  assert.ok(fails({ ...o, reviews: o.reviews.slice(1) }), "missing approval");
-  assert.ok(fails({ ...o, reviews: [...o.reviews, o.reviews[0]] }), "duplicate approval");
-  assert.ok(fails({ ...o, reviews: o.reviews.map((r, i) => i === 0 ? { ...r, verdict: "rejected" } : r) }), "rejected file");
+  assert.ok(fails({ ...o, reviews: o.reviews.filter((r: { name: string }) => r.name !== "0034_community_reviewed_name.sql") }), "missing approval");
+  assert.ok(!fails({ ...o, reviews: o.reviews.filter((r: { name: string }) => r.name !== "0031_derived_coordinate_evidence_guards.sql") }),
+    "an approval of an already applied migration is kept as history, not required");
+  const needed = o.reviews.findIndex((r: { name: string }) => r.name === "0034_community_reviewed_name.sql");
+  assert.ok(fails({ ...o, reviews: [...o.reviews, o.reviews[needed]] }), "duplicate approval");
+  assert.ok(fails({ ...o, reviews: o.reviews.map((r, i) => i === needed ? { ...r, verdict: "rejected" } : r) }), "rejected file");
   assert.ok(fails({ ...o, pending: { ...o.pending, DB: [...o.pending.DB, "0034_unreviewed.sql"] } }), "unreviewed future file");
 });
 

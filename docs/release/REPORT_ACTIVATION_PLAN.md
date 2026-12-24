@@ -37,7 +37,7 @@ v1.0 (8) は申請機能をビルドで無効化して審査提出済み（`Info
 **公開前に必須（法令・プライバシー・重大なセキュリティ）**
 1. 規約（#124）と D1〜D12 の承認、規約の版・URL の確定（§4）
 2. App Privacy・`PrivacyInfo.xcprivacy`・年齢区分を「申請を受け付ける」前提で回答し直す（D7・D12）
-3. 本番の migration review（0004〜0012、DB 0031〜0034）→ 適用 → Secret 設定（ペッパー・App Attest App ID）
+3. 本番の migration review（REPORTS_DB 0004〜0012、DB 0034〜0035。DB 0031〜0033 は 2026-12-20 の GREEN で適用済み）→ 適用 → Secret 設定（ペッパー・App Attest App ID）
 4. 無料枠での送信制限と保持処理（§3.1）
 5. 署名済み 1.1 (9) の実機で、申請 1 件 → 管理ツールで修正・承認 → `publish-accepted` → promotion → 地図表示 を一度通す
 
