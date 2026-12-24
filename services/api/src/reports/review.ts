@@ -24,6 +24,7 @@ import {
   ARTIFACT_KIND, ARTIFACT_SCHEMA_VERSION, type ArtifactContent, type ArtifactEvidence, INDEPENDENCE_VERSION, REPORT_STORE_SCHEMA,
   type SealedArtifact, sealArtifact,
 } from "./evidence-artifact.ts";
+import { effectiveCorrection } from "./corrections.ts";
 
 export const NEW_SPOT_RULE_VERSION = "community-reconciliation.v1";
 export const EFFECT_RULE_VERSION = "community-effects.v1";
@@ -100,9 +101,26 @@ async function readPremises(db: Db, reportIds: readonly string[]): Promise<Premi
        WHERE r.report_id = ?`,
     ).bind(id).first<PremiseRow>();
     if (!row) throw new ReviewError(`review: report ${id} does not exist`);
-    rows.push(row);
+    rows.push(await withCorrection(db, row));
   }
   return rows;
+}
+
+/**
+ * The reviewed values of a report (ADR-0023): its newest operator correction (REPORTS_DB 0012) replaces the reporter's
+ * pin and classification; the reporter's row itself is never changed. Corrections are frozen once a report is queued,
+ * so a proposed review and its re-export always see the same values.
+ */
+async function withCorrection(db: Db, row: PremiseRow): Promise<PremiseRow> {
+  const c = await effectiveCorrection(db, row.report_id);
+  if (c === null || row.redacted_at !== null) return row;
+  return {
+    ...row,
+    proposed_latitude: c.latitude ?? row.proposed_latitude, proposed_longitude: c.longitude ?? row.proposed_longitude,
+    claim_spot_type: c.claims.spotType, claim_spot_subtype: c.claims.spotSubtype, claim_access_type: c.claims.accessType,
+    claim_access_detail: c.claims.accessDetail, claim_host_type: c.claims.hostType, claim_environment: c.claims.environment,
+    claim_supports_paper: c.claims.supportsPaper, claim_supports_heated: c.claims.supportsHeated,
+  };
 }
 
 /** Premises every review shares. Messages name report IDs, types and states only, never content or submitter. */
@@ -349,6 +367,12 @@ export function commonTermsVersion(rows: readonly { accepted_terms_version: stri
   return versions.size === 1 && only !== null && only !== undefined ? only : null;
 }
 
+async function reviewedName(db: Db, review: ReviewRow): Promise<{ displayName?: string }> {
+  if (review.review_kind !== "newSpot" || review.location_report_id === null) return {};
+  const name = (await effectiveCorrection(db, review.location_report_id))?.displayName ?? null;
+  return name === null ? {} : { displayName: name };
+}
+
 async function storeSchema(db: Db): Promise<string> {
   const row = await db.prepare("SELECT value FROM report_store_meta WHERE key = 'schema'").first<{ value: string }>();
   if (row?.value !== REPORT_STORE_SCHEMA) throw new ReviewError(`review: this database is not a ${REPORT_STORE_SCHEMA} report store`);
@@ -388,6 +412,8 @@ async function artifactContent(db: Db, review: ReviewRow, rows: readonly Premise
       reviewId: review.review_id, kind: review.review_kind, reviewKey: review.review_key, decisionVersion: review.decision_version,
       ruleVersion: review.rule_version as ArtifactContent["review"]["ruleVersion"], decidedBy: review.decided_by, decidedAt: review.decided_at,
       subjectSpotId: review.subject_spot_id, reportType: review.report_type, evidenceTier: review.evidence_tier, locationReportId: review.location_report_id,
+      // Only a new spot carries a name, and only one the operator wrote or confirmed (ADR-0023); absent keeps older bytes.
+      ...(await reviewedName(db, review)),
     },
     termsVersion: commonTermsVersion(rows),
     independence: {

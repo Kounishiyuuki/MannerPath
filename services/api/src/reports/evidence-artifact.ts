@@ -27,6 +27,19 @@ const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => new Date(`${d}
 const TERMS = z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/);
 const nullable = <T extends z.ZodType>(t: T) => t.nullable();
 
+export const DISPLAY_NAME_MAX = 60;
+// Same bounds as the 0012 CHECK: no control characters, and none of `,` `"` so the name travels unchanged in the
+// community release CSV (src/pipeline/community-adapter.ts v4).
+// eslint-disable-next-line no-control-regex
+const NAME_FORBIDDEN = /[\u0000-\u001f\u007f,"]/;
+
+/** A reviewed place name the operator wrote or confirmed: trimmed, 1–60 characters, CSV-safe. */
+export function validDisplayName(value: string): boolean {
+  return value === value.trim() && value.length >= 1 && [...value].length <= DISPLAY_NAME_MAX && value.length <= DISPLAY_NAME_MAX * 2
+    && !NAME_FORBIDDEN.test(value);
+}
+
+
 export const ArtifactClaims = z.object({
   spotType: nullable(z.enum(["designatedOutdoorArea", "publicSmokingRoom", "facilitySmokingRoom", "ashtray", "smokingPermittedVenue", "unknown"])),
   spotSubtype: nullable(z.enum(["smokingCorner", "tobaccoShopSmokingSpace"])),
@@ -64,6 +77,8 @@ export const ArtifactReview = z.object({
   reportType: nullable(z.enum(["moved", "prohibited", "hoursChanged", "accessChanged", "tobaccoTypeChanged", "exists"])),
   evidenceTier: nullable(z.enum(["communityReported", "communityVerified"])),
   locationReportId: nullable(REPORT),
+  /** ADR-0023: the operator-reviewed name of a new spot. Absent (never null) when there is none, so older bytes hold. */
+  displayName: z.string().min(1).max(120).refine((n) => validDisplayName(n), "invalid display name").optional(),
 }).strict();
 
 export const ArtifactIndependence = z.object({
@@ -97,6 +112,7 @@ export const ArtifactContent = z.object({
   if ((r.kind === "newSpot") !== (r.subjectSpotId === null)) fail("only an existing-spot review names a subject spot");
   if ((r.kind === "newSpot") !== (r.evidenceTier !== null && r.locationReportId !== null)) fail("a new-spot review states its tier and location");
   if ((r.kind === "effect") !== (r.reportType !== null)) fail("only an effect review states a report type");
+  if (r.displayName !== undefined && r.kind !== "newSpot") fail("only a new-spot review carries a name");
   if (based !== 0 && r.reportType !== "exists") fail("only an exists confirmation carries a base");
   for (const e of c.evidence) {
     if (r.subjectSpotId !== null && e.subjectSpotId !== r.subjectSpotId) fail(`${e.reportId} names another spot`);

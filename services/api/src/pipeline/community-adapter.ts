@@ -11,13 +11,14 @@
 // (ADR-0007 §3, §4). The publication gate reads the rights basis (migration 0021, Issue #124).
 
 import { COMMUNITY_PUBLICATION, decisionSourceFields } from "../reports/community-publication.ts";
+import { validDisplayName } from "../reports/evidence-artifact.ts";
 import { TERMS_VERSION } from "../reports/terms.ts";
 import { parseCsv } from "./csv.ts";
 import type { ReviewedSource } from "./registry.ts";
 import type { SourceAdapter, SourceObservation } from "./source-adapter.ts";
 
 export const COMMUNITY_SOURCE_ID = "mannerpath-community-reports";
-export const COMMUNITY_PARSER_VERSION = "community-artifact-csv.v3";
+export const COMMUNITY_PARSER_VERSION = "community-artifact-csv.v4";
 export const COMMUNITY_MAPPING_VERSION = "community-mapping.v2";
 export const COMMUNITY_RESOLVER_VERSION = "community-resolver.v1";
 /** v1 (#126) had no rights basis; its records parse unchanged and never publish (0021 reads index 6). */
@@ -32,6 +33,8 @@ export const COMMUNITY_HEADER_V2 = [...COMMUNITY_HEADER_V1, "terms_version"] as 
  */
 export const COMMUNITY_HEADER = [...COMMUNITY_HEADER_V2, "evidence_tier", "independent_confirmations", "spot_type", "spot_subtype",
   "access_type", "access_detail", "host_type", "environment", "supports_paper", "supports_heated"] as const;
+/** v4 (ADR-0023): v3 plus the operator-reviewed name. Written only when there is one, so unnamed releases keep v3 bytes. */
+export const COMMUNITY_HEADER_V4 = [...COMMUNITY_HEADER, "display_name"] as const;
 
 /**
  * Derived from the maintainer decision (src/reports/community-publication.ts, Issue #124). While it is `pending`
@@ -75,7 +78,8 @@ function coordinate(text: string, column: string): number {
 
 export function observeCommunityRecord(values: readonly string[]): SourceObservation {
   const [applicationId, claimType, latitude, longitude, reportIds, version, terms = ""] = values;
-  const tiered = values.length === COMMUNITY_HEADER.length;
+  const named = values.length === COMMUNITY_HEADER_V4.length;
+  const tiered = named || values.length === COMMUNITY_HEADER.length;
   if (!/^ca_[0-9A-HJKMNP-TV-Z]{26}$/.test(applicationId)) throw new Error("community: malformed application_id");
   if (claimType !== "newSpot") throw new Error(`community: unsupported claim_type ${JSON.stringify(claimType)}`);
   if (version !== "community-reconciliation.v1") throw new Error(`community: unsupported reconciliation_version ${JSON.stringify(version)}`);
@@ -96,7 +100,9 @@ export function observeCommunityRecord(values: readonly string[]): SourceObserva
   const accessT = oneOf(ACCESS_TYPES, accessType, "access_type");
   const detail = optionalOneOf(ACCESS_DETAILS, accessDetail, "access_detail");
   if (detail !== null && accessT !== "facilityOnly") throw new Error("community: ticketedUsersOnly refines facilityOnly only");
-  const base = untieredObservation(latitude, longitude);
+  const displayName = named ? values[COMMUNITY_HEADER.length] : "";
+  if (named && !validDisplayName(displayName)) throw new Error("community: malformed display_name");
+  const base = { ...untieredObservation(latitude, longitude), ...(named ? { name: displayName } : {}) };
   // Provenance names only the fields the reports actually stated; an unknown claim has no evidence.
   const claimed = (field: string, column: string, value: string) =>
     value === "" || value === "unknown" ? [] : [{ field, columns: ["application_id", column], rule: "community.agreedClaim.v1" }];
@@ -122,6 +128,7 @@ export function observeCommunityRecord(values: readonly string[]): SourceObserva
       ...claimed("environment", "environment", environment),
       ...claimed("supportsPaper", "supports_paper", paper),
       ...claimed("supportsHeated", "supports_heated", heated),
+      ...(named ? [{ field: "name", columns: ["application_id", "display_name"], rule: "community.reviewedName.v1" }] : []),
     ],
   };
 }
@@ -152,7 +159,7 @@ export const COMMUNITY_ADAPTER: SourceAdapter = {
   parse(bytes) {
     const parsed = parseCsv(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes));
     const header = JSON.stringify(parsed.header);
-    if (![COMMUNITY_HEADER, COMMUNITY_HEADER_V2, COMMUNITY_HEADER_V1].some((h) => header === JSON.stringify(h))) {
+    if (![COMMUNITY_HEADER_V4, COMMUNITY_HEADER, COMMUNITY_HEADER_V2, COMMUNITY_HEADER_V1].some((h) => header === JSON.stringify(h))) {
       throw new Error(`community: unexpected header ${JSON.stringify(parsed.header)}`);
     }
     if (parsed.rows.length !== 1) throw new Error(`community: a release carries exactly one application, got ${parsed.rows.length}`);
@@ -191,11 +198,16 @@ export function communityArtifact(row: {
   tier: "communityReported" | "communityVerified";
   independentSubmitters: number;
   claims: AgreedClaims;
+  /** ADR-0023: the reviewed name, or null for an unnamed spot (v3 bytes). */
+  displayName?: string | null;
 }): Uint8Array {
   const c = row.claims;
   const values = [row.applicationId, "newSpot", String(row.latitude), String(row.longitude),
     [...row.reportIds].sort().join(" "), row.version, row.termsVersion ?? "", row.tier, String(row.independentSubmitters),
     c.spotType, c.spotSubtype ?? "", c.accessType, c.accessDetail ?? "", c.hostType ?? "", c.environment,
     c.supportsPaper, c.supportsHeated];
-  return new TextEncoder().encode(`${COMMUNITY_HEADER.join(",")}\n${values.join(",")}\n`);
+  const name = row.displayName ?? null;
+  if (name !== null && !validDisplayName(name)) throw new Error("community: malformed display_name");
+  const header = name === null ? COMMUNITY_HEADER : COMMUNITY_HEADER_V4;
+  return new TextEncoder().encode(`${header.join(",")}\n${[...values, ...(name === null ? [] : [name])].join(",")}\n`);
 }

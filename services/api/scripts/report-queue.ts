@@ -32,6 +32,8 @@
 //   absence-propose <decidedBy> <reportId>...
 //   effects-queue | reviews | review-withdraw <reviewId>
 //   export <reviewId> [outDir]                                            # writes <outDir>/<sha256>.json; idempotent
+// REPORTS_DB + DB (local canonical) — one step for accepted new places (ADR-0023; re-run safely after any failure):
+//   publish-accepted <decidedBy> [outDir]                                 # queue -> propose -> export -> import -> apply
 // DB (local canonical) — the artifact boundary and its applications:
 //   import <artifact.json>...                                             # imported | alreadyImported | conflict | stale | refused
 //   artifacts | relocations
@@ -54,6 +56,7 @@ import {
 import { photoEvidenceStrength, moderateEvidencePhoto, PHOTO_DECISION_REASONS, type PhotoDecisionReason } from "../src/reports/photos.ts";
 import { applyReportRetention, runReportRetention } from "../src/reports/retention.ts";
 import { REVOCATION_REASONS, type RevocationReason, listRevocations, revokeKey } from "../src/attest/revocation.ts";
+import { publishAcceptedNewSpots } from "../src/pipeline/publish-accepted.ts";
 import { type ModerationTarget, moderationTarget, targetBanner } from "../src/reports/moderation-target.ts";
 import {
   exportReview, listExistingSpotQueue, listNewSpotCandidates, listReviews, proposeAbsenceReview, proposeEffectReview,
@@ -173,6 +176,15 @@ try {
     const file = resolve(outDir, `${artifact.sha256}.json`);
     writeFileSync(file, artifact.bytes);
     console.log(status, reviewId, artifact.sha256, file);
+  } else if (command === "publish-accepted") {
+    const [decidedBy, outDir = "community-artifacts"] = args;
+    if (!decidedBy) throw new Error("usage: publish-accepted <decidedBy> [outDir]");
+    mkdirSync(outDir, { recursive: true });
+    const results = await publishAcceptedNewSpots(reports, data, { decidedBy, now,
+      keepArtifact: (sha, bytes) => writeFileSync(resolve(outDir, `${sha}.json`), bytes) });
+    json(results);
+    console.error("next: promotion (docs/OPERATIONS.md) publishes the applied spots; this step changed only the local canonical DB");
+    if (results.some((r) => r.status === "refused")) process.exitCode = 1;
   } else if (command === "import") {
     if (args.length === 0) throw new Error("usage: import <artifact.json>...");
     for (const file of args) console.log(file, JSON.stringify(await importCommunityArtifact(data, new Uint8Array(readFileSync(file)), { now })));

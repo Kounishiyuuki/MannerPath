@@ -249,7 +249,9 @@ test("0011 applies over existing 0010 data unchanged, and its rollback restores 
   const raw = new DatabaseSync(":memory:");
   raw.exec("PRAGMA foreign_keys = ON;");
   const sql = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-  const files = reportMigrationFiles();
+  const all = reportMigrationFiles();
+  // 0011 and everything before it; later migrations (0012 corrections) are not part of this rehearsal.
+  const files = all.slice(0, all.indexOf("0011_new_spot_independent_evidence.sql") + 1);
   assert.equal(files.at(-1), "0011_new_spot_independent_evidence.sql");
   for (const file of files.slice(0, -1)) applyMigration(raw, sql(`../migrations-reports/${file}`));
   const db = new SqliteD1(raw);
@@ -266,6 +268,8 @@ test("0011 applies over existing 0010 data unchanged, and its rollback restores 
   const triggers = () => (raw.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'report_reviews_new_spot%' ORDER BY name").all() as Row[]).map((t) => t.name);
 
   applyMigration(raw, sql(`../migrations-reports/${files.at(-1)}`));
+  // Later migrations follow as in a real deployment; they change no 0011 premise.
+  for (const file of all.slice(files.length)) applyMigration(raw, sql(`../migrations-reports/${file}`));
   assert.equal(snapshot(), before, "0011 only adds; existing reports and decisions are untouched");
   assert.deepEqual(triggers(), ["report_reviews_new_spot_evidence"]);
   const later = new Date(NOW.getTime() + 60_000);

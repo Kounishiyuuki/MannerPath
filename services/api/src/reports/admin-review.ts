@@ -3,6 +3,7 @@ import { type Db, isoSeconds, sha256Hex } from '../db.ts';
 import { DECISION_REASONS, type ModerationState, type ModerationQueueRow, decodeReportCursor, encodeReportCursor, pageLimit } from './moderation.ts';
 import { PHOTO_DECISION_REASONS } from './photos.ts';
 import { PHOTO_ERASURE_LEAD_MS } from './photo-storage.ts';
+import { type CorrectionRow, type CorrectionValues, CorrectionError, assertCorrectionValues, correctionHash, listCorrections } from './corrections.ts';
 
 export class AdminReviewError extends Error {
   code: string;
@@ -27,6 +28,8 @@ export interface AdminHistory {
 export type AdminReport = ModerationQueueRow & { minimize_after: string };
 export interface AdminReportDetail {
   report: AdminReport; photos: AdminPhoto[]; history: AdminHistory[]; evidenceChecks: AdminEvidenceCheck[]; version: string;
+  /** Operator corrections, oldest first (REPORTS_DB 0012). The report fields above stay the reporter's original. */
+  corrections: CorrectionRow[]; effectiveCorrection: CorrectionRow | null;
   publicationState: 'awaitingPublication' | 'artifactExported' | 'discarded' | 'notApproved'; publicationVerified: false;
 }
 export interface AdminDecision {
@@ -39,7 +42,8 @@ const VERSION = `json_array(m.state,m.reconciliation_state,m.decided_at,m.decide
  r.redacted_at,r.minimize_after,
  (SELECT coalesce(group_concat(v,'|'),'') FROM (SELECT json_array(photo_id,lifecycle,moderation_status,decided_at,decision_reason,delete_after) v FROM community_evidence_photos WHERE report_id=r.report_id ORDER BY photo_id)),
  (SELECT count(*) FROM admin_review_audit WHERE report_id=r.report_id),
- (SELECT count(*) FROM new_spot_evidence_checks WHERE report_id=r.report_id))`;
+ (SELECT count(*) FROM new_spot_evidence_checks WHERE report_id=r.report_id),
+ (SELECT count(*) FROM report_corrections WHERE report_id=r.report_id))`;
 const COLUMNS = `r.report_id,r.report_type,r.subject_spot_id,r.proposed_latitude,r.proposed_longitude,r.observed_on,
  r.note,r.attestation_status,r.received_at,r.redacted_at,r.minimize_after,m.state,m.reconciliation_state,r.accepted_terms_version,
  r.claim_spot_type,r.claim_spot_subtype,r.claim_access_type,r.claim_access_detail,r.claim_host_type,r.claim_environment,
@@ -61,7 +65,12 @@ export async function getAdminReport(db: Db, reportId: string, now: Date): Promi
     FROM community_evidence_photos p WHERE report_id=? ORDER BY created_at,photo_id`).bind(eraseBy,reportId).all<Omit<AdminPhoto,'previewAvailable'|'view_until'> & {available:number}>();
   const history = await db.prepare(`SELECT operation_id,report_id,photo_id,state,reason,decided_by,decided_at,privacy_checked FROM admin_review_audit WHERE report_id=? ORDER BY decided_at,operation_id`).bind(reportId).all<AdminHistory>();
   const checks = await db.prepare(`SELECT operation_id,basis,source_url,checked_on,place_confirmed,recorded_by,recorded_at FROM new_spot_evidence_checks WHERE report_id=? ORDER BY recorded_at,operation_id`).bind(reportId).all<AdminEvidenceCheck>();
-  return {report:safeReport(report,at),version,evidenceChecks:checks.results,photos:photos.results.map(({available,...p})=>({...p,view_until:isoSeconds(new Date(Date.parse(p.delete_after)-PHOTO_ERASURE_LEAD_MS)),previewAvailable:!!available && !row.redacted_at && row.minimize_after===p.delete_after && row.minimize_after>eraseBy})),history:history.results,
+  // Like safeReport: once past minimize_after the values are hidden even before the retention pass clears them.
+  const hidden = !!row.redacted_at || row.minimize_after<=at;
+  const corrections = (await listCorrections(db, reportId)).map(c=>hidden?{...c,displayName:null,latitude:null,longitude:null,
+    claims:{spotType:null,spotSubtype:null,accessType:null,accessDetail:null,hostType:null,environment:null,supportsPaper:null,supportsHeated:null}}:c);
+  const effective = hidden ? null : [...corrections].reverse().find(c=>c.clearedAt===null) ?? null;
+  return {report:safeReport(report,at),version,evidenceChecks:checks.results,corrections,effectiveCorrection:effective,photos:photos.results.map(({available,...p})=>({...p,view_until:isoSeconds(new Date(Date.parse(p.delete_after)-PHOTO_ERASURE_LEAD_MS)),previewAvailable:!!available && !row.redacted_at && row.minimize_after===p.delete_after && row.minimize_after>eraseBy})),history:history.results,
     publicationState:row.state!=='accepted'?'notApproved':row.reconciliation_state==='applied'?'artifactExported':row.reconciliation_state==='discarded'?'discarded':'awaitingPublication',publicationVerified:false};
 }
 export async function listAdminReports(db: Db, opts: {status?: ModerationState | 'awaitingPublication' | 'published'; cursor?:string;limit?:number} = {}, now = new Date()) {
@@ -176,6 +185,46 @@ export async function recordIndependentEvidence(db: Db, input: EvidenceCheckInpu
     throw new AdminReviewError('decisionConflict',409);
   }
   const committed=await db.prepare('SELECT request_hash FROM new_spot_evidence_checks WHERE operation_id=?').bind(input.operationId).first<{request_hash:string}>();
+  if(!committed)throw new AdminReviewError('staleDecision',409);
+  if(committed.request_hash!==hash)throw new AdminReviewError('operationConflict',409);
+  return {detail:await getAdminReport(db,input.reportId,now),replayed:false};
+}
+
+export interface AdminCorrection extends CorrectionValues {
+  reportId: string; expectedVersion: string; operationId: string; decidedBy: string;
+}
+/**
+ * Records an operator correction (name, pin, classification) of a report still open for review. The reporter's row is
+ * untouched; the correction is a new immutable snapshot and the newest one is what a later review adopts. Same CAS and
+ * idempotent-replay rules as applyAdminDecision; 0012 re-checks that the report is open.
+ */
+export async function applyAdminCorrection(db: Db, input: AdminCorrection, now: Date): Promise<{detail:AdminReportDetail;replayed:boolean}> {
+  if(!/^rp_[0-9A-HJKMNP-TV-Z]{26}$/.test(input.reportId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.operationId)
+    || !/^[a-zA-Z0-9._-]{1,64}$/.test(input.decidedBy) || typeof input.expectedVersion!=='string' || input.expectedVersion.length>8192) throw new AdminReviewError('invalidCorrection',400);
+  const values: CorrectionValues = {displayName:input.displayName??null,latitude:input.latitude??null,longitude:input.longitude??null,claims:input.claims};
+  try{assertCorrectionValues(values);}catch(e){if(e instanceof CorrectionError)throw new AdminReviewError(e.code,e.status);throw e;}
+  const at=isoSeconds(now);
+  const full={...values,reportId:input.reportId,operationId:input.operationId,correctedBy:input.decidedBy,at};
+  const hash=await correctionHash(full,input.expectedVersion);
+  const prior=await db.prepare('SELECT request_hash FROM report_corrections WHERE operation_id=?').bind(input.operationId).first<{request_hash:string}>();
+  if(prior){if(prior.request_hash!==hash)throw new AdminReviewError('operationConflict',409);return {detail:await getAdminReport(db,input.reportId,now),replayed:true};}
+  const current=await getAdminReport(db,input.reportId,now);
+  if(current.version!==input.expectedVersion)throw new AdminReviewError('staleDecision',409);
+  if(current.report.redacted_at || current.report.minimize_after<=at)throw new AdminReviewError('reportExpired',410);
+  if(!['pending','needsInfo'].includes(current.report.state) || current.report.reconciliation_state!=='notQueued')throw new AdminReviewError('correctionNotApplicable',409);
+  const c=values.claims;
+  try{
+    await db.prepare(`INSERT INTO report_corrections(operation_id,report_id,display_name,latitude,longitude,claim_spot_type,claim_spot_subtype,
+      claim_access_type,claim_access_detail,claim_host_type,claim_environment,claim_supports_paper,claim_supports_heated,corrected_by,corrected_at,request_hash)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? ${FROM} WHERE r.report_id=? AND ${VERSION}=?`)
+      .bind(input.operationId,input.reportId,values.displayName,values.latitude,values.longitude,c.spotType,c.spotSubtype,c.accessType,c.accessDetail,
+        c.hostType,c.environment,c.supportsPaper,c.supportsHeated,input.decidedBy,at,hash,input.reportId,input.expectedVersion).run();
+  }catch{
+    const raced=await db.prepare('SELECT request_hash FROM report_corrections WHERE operation_id=?').bind(input.operationId).first<{request_hash:string}>();
+    if(raced?.request_hash===hash)return {detail:await getAdminReport(db,input.reportId,now),replayed:true};
+    throw new AdminReviewError('decisionConflict',409);
+  }
+  const committed=await db.prepare('SELECT request_hash FROM report_corrections WHERE operation_id=?').bind(input.operationId).first<{request_hash:string}>();
   if(!committed)throw new AdminReviewError('staleDecision',409);
   if(committed.request_hash!==hash)throw new AdminReviewError('operationConflict',409);
   return {detail:await getAdminReport(db,input.reportId,now),replayed:false};

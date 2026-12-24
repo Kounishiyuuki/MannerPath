@@ -35,7 +35,13 @@ Login sessions expire after eight hours. Restarting invalidates every session an
 4. Choose the existing bounded reason code, then approve, hold, reject, or mark duplicate. Review
    the confirmation dialog before applying. A report without an approved available photo cannot
    be approved here. Version checks reject stale decisions; repeated clicks do not duplicate history.
-5. Reload to verify the state. Accepted reports awaiting reconciliation appear in publication waiting.
+5. Before approving, correct the listing if needed in **掲載内容の修正**: name, pin and classification. The
+   reporter's original stays unchanged; every save is a new row in the shown history; the newest one is what the review
+   adopts and publishes (ADR-0023). Corrections close once the report is approved or queued.
+6. To publish every accepted new place into the local canonical DB in one step, run
+   `npm run reports:moderate -- publish-accepted <operator>` (re-run it after any failure; nothing is listed twice),
+   then the reviewed promotion.
+7. Reload to verify the state. Accepted reports awaiting reconciliation appear in publication waiting.
    `applied` means an artifact has been exported, **not** that a release is publicly active. Published
    status is shown as unverified: this tool does not query production tiles or assert publication.
 

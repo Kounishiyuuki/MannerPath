@@ -8,7 +8,7 @@ export const REPORT_DATA_GROUPS = {
   rateLimits: ["report_rate_windows"],
   idempotency: ["report_idempotency"],
   moderation: ["report_moderation"],
-  reviewEvidence: ["report_reviews", "report_review_evidence", "new_spot_evidence_checks"],
+  reviewEvidence: ["report_reviews", "report_review_evidence", "new_spot_evidence_checks", "report_corrections"],
   audit: ["admin_review_audit", "report_bulk_rejections", "report_bulk_rejection_targets", "report_bulk_rejection_completions"],
   photosDisabled: ["community_evidence_photos", "community_photo_requests", "community_photo_deletions", "community_photo_deletion_attempts"],
   metadata: ["report_store_meta", "report_terms_documents", "moderation_queue_revision", "report_bulk_store_identity"],
