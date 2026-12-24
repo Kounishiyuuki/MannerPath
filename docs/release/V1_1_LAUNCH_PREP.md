@@ -233,7 +233,7 @@ Reports use Apple App Attest; no account is required.
 1. 独立レビューを記録する PR（§6）と、規約承認を反映する PR（`docs/COMMUNITY_LAUNCH_CHECKLIST.md` B：承認版の規約、`COMMUNITY_PUBLICATION`、アプリ同梱の規約、プライバシーポリシー §5、`/terms/reports/`）をマージする。
 2. `npm run production:v1-plan` を実行し、生成された `.wrangler/production-v1/worker.jsonc` を読む（R2 なし、registration paused、Cron `2-57/5 * * * *`、`REPORT_RETENTION=cleanup`）。
 3. D1 Time Travel の位置を両 DB で控える → `--stage before-db`。
-4. migration 適用：REPORTS_DB 0004〜0012、DB 0031〜0035 → `--stage after-db`。
+4. migration 適用：REPORTS_DB 0004〜0012、DB 0034〜0035（DB 0031〜0033 は 2026-12-20 の GREEN で適用済み）→ `--stage after-db`。手順は `V1_1_RELEASE_RUNBOOK.md`。
 5. Secret（対話で入力し、ファイルやログに残さない）：`REPORT_SUBMITTER_PEPPER`、`RATE_LIMIT_KEY_PEPPER`。`npx wrangler deploy -c .wrangler/production-v1/worker.jsonc` → `--stage after-deploy`。受付はまだ閉じている。
 6. 受付開始（運営者の最終承認後）：`REPORT_APP_ATTEST_APP_ID` を設定し、`REPORT_REGISTRATION=enabled` でデプロイ → `--stage after-intake`。
 7. 監視：最初の 7 日は毎日 Workers Metrics（CPU・`exceededCpu`・429・5xx）、D1 の使用量、Cron の成否を確認する。停止基準に当たれば `npm run production:v1-stop`。

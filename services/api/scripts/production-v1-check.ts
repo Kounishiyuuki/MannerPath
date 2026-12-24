@@ -27,13 +27,14 @@ export const APP_ID = "REPORT_APP_ATTEST_APP_ID";
 type Database = "DB" | "REPORTS_DB";
 const DATABASES: Database[] = ["DB", "REPORTS_DB"];
 /**
- * The unapplied migrations seen read-only on 2026-11-05, plus REPORTS_DB 0012 and DB 0034/0035 added on main since
- * (independently reviewed 2026-12-24, Issue #490). before-db accepts exactly these, so a migration added to main
- * later, or one applied out of band, stops the launch instead of riding along.
+ * The unapplied migrations expected in production. REPORTS_DB: 0004–0011 seen read-only on 2026-11-05 (unchanged since),
+ * plus 0012. DB: the production canonical database was rebuilt on 2026-12-20 (GREEN `mannerpath-production-green-20261220`)
+ * with 0001–0033 applied (KANAZAWA_PROMOTION_PLAN_2026-12-20.md), so only 0034/0035 remain (reviewed 2026-12-24, #490).
+ * before-db accepts exactly these, so a migration added to main later, or one applied out of band, stops the launch
+ * instead of riding along. Confirm with the read-only ledger SELECT (PRODUCTION_ADMIN_GATE_PROCEDURE.md) first.
  */
 export const EXPECTED_PENDING: Record<Database, string[]> = {
-  DB: ["0031_derived_coordinate_evidence_guards.sql", "0032_location_precision_v2.sql", "0033_spot_evidence_holds.sql",
-    "0034_community_reviewed_name.sql", "0035_operator_spot_holds.sql"],
+  DB: ["0034_community_reviewed_name.sql", "0035_operator_spot_holds.sql"],
   REPORTS_DB: ["0004_report_idempotency.sql", "0005_app_attest_key_revocation.sql", "0006_bulk_report_rejection.sql",
     "0007_photo_deletion_attempts.sql", "0008_admin_review_audit.sql", "0009_new_spot_photo_gate.sql",
     "0010_new_spot_photo_erasure_window.sql", "0011_new_spot_independent_evidence.sql", "0012_report_corrections.sql"],
@@ -81,7 +82,9 @@ const sameSet = (a: string[], b: string[]) => a.length === b.length && [...a].so
 export function migrationReviewChecks(o: Pick<Observed, "reviews" | "fileSha256">, db: Database): Check[] {
   const checks: Check[] = [];
   const listed = o.reviews.filter((r) => r.database === db).map((r) => r.name);
-  checks.push(check(`${db}: Lane 2's review names exactly the expected migrations`, sameSet(listed, EXPECTED_PENDING[db])));
+  // The record keeps approvals of migrations already applied (e.g. DB 0031–0033 on the 2026-12-20 GREEN); what must
+  // hold is that every expected unapplied migration is approved, once, for its exact bytes (checked below).
+  checks.push(check(`${db}: Lane 2's review names every expected migration`, EXPECTED_PENDING[db].every((n) => listed.includes(n))));
   for (const name of EXPECTED_PENDING[db]) {
     const r = o.reviews.filter((x) => x.database === db && x.name === name);
     checks.push(check(`${db} ${name}: Lane 2 approved these exact bytes`,
