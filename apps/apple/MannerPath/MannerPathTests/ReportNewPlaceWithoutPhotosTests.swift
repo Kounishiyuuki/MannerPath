@@ -115,8 +115,8 @@ struct ReportNewPlaceWithoutPhotosTests {
         #expect(await reports.sent().count == 1, "an accepted report cannot be submitted again")
     }
 
-    @Test func photoIntakeOpenStillRequiresPhotos() async {
-        // v1.1: the deployment and this build both accept photos, so the earlier photo rule applies unchanged.
+    @Test func photoIntakeOpenKeepsPhotosOptional() async {
+        // 1.1: the deployment and this build both accept photos, and a new place is still sent without any.
         let config = PhotolessConfig(availability: .available(ReportLimits(
             noteMaxLength: 280, maxBodyBytes: 16_384, submissionProtocol: .appAttestV3, maxSubmissionBytes: 32_768,
             termsVersion: photolessTerms, acceptsPhotoEvidence: true)))
@@ -125,10 +125,9 @@ struct ReportNewPlaceWithoutPhotosTests {
                                  policy: PhotoEvidencePolicy(enabled: true, acceptedTermsVersion: photolessTerms))
         #expect(model.acceptsPhotoEvidence)
         readyNewPlace(model)
-        #expect(model.submissionReadinessMessage == String(localized: "Add at least one photo of the smoking place to submit."))
+        #expect(model.submissionReadinessMessage == nil)
         await model.submit()
-        #expect(model.submission == .failed(String(localized: "Add at least one photo of the smoking place to submit.")))
-        #expect(await reports.sent().isEmpty)
+        #expect(await reports.sent().count == 1)
     }
 
     @Test func pinAndTermsAreStillRequiredAndNothingIsSignedBefore() async throws {
