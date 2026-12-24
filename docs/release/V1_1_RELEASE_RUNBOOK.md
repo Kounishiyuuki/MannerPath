@@ -101,6 +101,19 @@
 - 確認に使う申請は、**実在を独立して確認できる場所**にする（承認すると promotion で v1.0 の利用者にも表示されるため）。
   公開まで確かめない場合は、承認後に `publish-accepted` を実行せずに止めるか、却下する。
 
+#### 3.1.1 実行記録（2026-12-25、本番、読み取り専用の照会）
+
+- 受付開始：施行日後の 2026-12-25 01:17 JST、Worker version `70deb5c5`、`production:v1-check --stage after-intake` failed 0。
+- 運営者が TestFlight 1.1 (9) から**送信テスト**を 1 件送信（掲載目的ではない任意の位置・内容。**掲載しない**。却下操作の検証に使う）。
+- App Attest：`app_attest_keys` 1 行（environment `production`、sign_count 1、登録 2026-12-24T17:55:14Z）、失効 0。
+  申請の `attestation_status` は `verified`。新規鍵の登録と認証の両方を本番で確認（after-intake の UNVERIFIED 項目を解消）。
+- 保存：`reports` 1 行 `rp_4791NRBSY4D0A1RA6QEFV77B67`（`missing`、received 2026-12-24T17:55:15Z、minimize_after +90 日）、
+  `report_moderation` は `pending` / `notQueued`。
+- 規約同意：`accepted_terms_version` = `report-terms.2026-12-24`（承認版と一致）。
+- 重複防止：`reports` 1、`report_idempotency` 1、鍵 1。二重登録なし。
+- 入力内容：施設名なし、種類 `unknown`、他の項目も未入力。現在の画面と API はこれを受け付ける（v1.1 (10) で必須化を検討中）。
+- 未実施：却下操作、正本 DB・promotion・地図（この申請は掲載しない）。
+
 ### 3.2 停止とロールバック
 
 | 状況 | 操作 |
