@@ -9,6 +9,32 @@ import {
 import type { SealedArtifact } from "../../src/reports/evidence-artifact.ts";
 import type { ReviewedTerms } from "../../src/reports/terms.ts";
 import { SqliteD1, reportsD1 } from "./sqlite-d1.ts";
+import { COMMUNITY_REGISTRY, COMMUNITY_SOURCE_ID } from "../../src/pipeline/community-adapter.ts";
+import type { PromotionRegistry } from "../../src/pipeline/promotion.ts";
+import { ensureReviewedSource, reviewedSource } from "../../src/pipeline/registry.ts";
+import { reviewedTerms } from "../../src/reports/terms.ts";
+
+/** The draft terms version (Issue #124): consent to it never grants rights, whatever the repository decision is. */
+export const DRAFT_TERMS_VERSION = "report-terms.2026-09-30.draft";
+
+/**
+ * TEST ONLY: the pre-approval state of the community source — its registry row blocked with no reviewed license or
+ * attribution, as before Issue #124 was approved. Tests of blocked behaviour build it explicitly, so they do not
+ * depend on the repository decision. The row is created first, so a later import never overwrites it.
+ */
+/** TEST ONLY: the reviewed lists as they stood before Issue #124 was approved — the community source blocked. */
+export const PRE_APPROVAL_REGISTRY: PromotionRegistry = {
+  source: (id) => (id === COMMUNITY_SOURCE_ID
+    ? { ...COMMUNITY_REGISTRY, licenseName: null, licenseUrl: null, attributionText: null, publicationStatus: "blocked" }
+    : reviewedSource(id)),
+  terms: reviewedTerms,
+};
+
+export async function blockCommunitySource(db: SqliteD1, now: string): Promise<void> {
+  await ensureReviewedSource(db, COMMUNITY_SOURCE_ID, now);
+  db.raw.prepare("UPDATE sources SET publication_status = 'blocked', license_name = NULL, license_url = NULL, attribution_text = NULL WHERE source_id = ?")
+    .run(COMMUNITY_SOURCE_ID);
+}
 
 export interface Stores {
   reports: SqliteD1;

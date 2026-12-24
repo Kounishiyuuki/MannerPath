@@ -36,12 +36,21 @@ test("refuses a committed production that is not paused or does not require App 
 });
 
 test("the draft terms block registration; the printed launch never opens it", () => {
-  assert.equal(CURRENT_REPORT_TERMS.version.endsWith(".draft"), true, "update this test when #124 is approved");
-  const blockers = intakeBlockers();
+  const draft = REPORT_TERMS[0];
+  assert.equal(draft.version.endsWith(".draft"), true);
+  const blockers = intakeBlockers(draft);
   assert.equal(blockers.length, 2);
   const { launch } = productionSteps(blockers, productionConfig(committed, "/api"));
   assert.equal(launch.some((l) => /BLOCKED/.test(l)), true);
   assert.equal(launch.some((l) => /enabled|secret put REPORT_APP_ATTEST_APP_ID/.test(l)), false);
+});
+
+test("the approved current terms (Issue #124, 2026-12-24) no longer block the printed launch", () => {
+  assert.equal(CURRENT_REPORT_TERMS.version.endsWith(".draft"), false);
+  assert.deepEqual(intakeBlockers(), []);
+  const { launch } = productionSteps(intakeBlockers(), productionConfig(committed, "/api"));
+  assert.equal(launch.some((l) => /BLOCKED/.test(l)), false);
+  assert.equal(launch.some((l) => /enabled/.test(l)), true);
 });
 
 test("only an approved, non-draft version with publication rights unblocks; the draft never does", () => {

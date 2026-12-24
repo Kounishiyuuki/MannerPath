@@ -31,6 +31,7 @@ import { exportPromotionV4 } from "../scripts/promotion-v4-export.ts";
 import { applyPromotionV4 } from "../scripts/promotion-v4-apply.ts";
 import { sequentialSpotIds } from "./support/fixture.ts";
 import { importAllReviewedSources } from "./support/reviewed-fixtures.ts";
+import { blockCommunitySource } from "./support/community.ts";
 import { SqliteD1, migratedSqlite, reportsD1 } from "./support/sqlite-d1.ts";
 import { v1TileRows } from "./support/tiles.ts";
 
@@ -99,6 +100,8 @@ test("a photo-backed single report joins a published corpus as communityReported
   t.after(async () => { data.raw.close(); reports.raw.close(); baselineGreen.close(); green.close(); await rm(root, { recursive: true, force: true }); });
 
   // ---- the published corpus before any community spot -------------------------------------------------------
+  // The community source is built blocked (the pre-approval state), so this test does not depend on the #124 decision.
+  await blockCommunitySource(data, isoSeconds(RECEIVED));
   await importAllReviewedSources(data, isoSeconds(RECEIVED));
   await publishTiles(data, { now: isoSeconds(RECEIVED) });
   const beforeRows = spotRows(data), beforeTiles = tileEntries(data);
@@ -149,7 +152,7 @@ test("a photo-backed single report joins a published corpus as communityReported
   assert.equal(imported.status, "imported", JSON.stringify(imported));
   const { spotId } = await applyCommunityApplication(data, reviewId, { now: APPLY, newSpotId: sequentialSpotIds("P") }) as { spotId: string };
   assert.equal(beforeRows.has(spotId), false, "a new ID, never a reused one");
-  // Still blocked by #124: canonical, not published, and the published corpus is byte-for-byte the same.
+  // Still blocked (pre-approval state): canonical, not published, and the published corpus is byte-for-byte the same.
   await publishTiles(data, { now: isoSeconds(APPLY) });
   assert.equal(tileEntries(data).has(spotId), false);
   assert.deepEqual(tileEntries(data), beforeTiles);

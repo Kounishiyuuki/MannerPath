@@ -47,21 +47,30 @@ const APPLE_TERMS_DIR = "apps/apple/MannerPath/MannerPath/Features/Reports/Terms
 
 // =============================================================================================================
 // 1. The repository decision as it stands.
-test("the repository decision is pending, and everything derived from it agrees (Issue #124 stays a maintainer decision)", () => {
-  assert.equal(COMMUNITY_PUBLICATION.state, "pending", "only a maintainer approves community publication");
-  assert.deepEqual(decisionTerms(COMMUNITY_PUBLICATION), []);
-  assert.deepEqual(REPORT_TERMS.map((t) => [t.version, t.publicationRights]), [["report-terms.2026-09-30.draft", "pending"]]);
+test("the repository decision is the maintainer's approval, and everything derived from it agrees (Issue #124)", () => {
+  // Approved by the maintainer on 2026-12-24 (docs/release/V1_1_RELEASE_RUNBOOK.md §6). Code never moves this constant.
+  assert.equal(COMMUNITY_PUBLICATION.state, "approved");
+  if (COMMUNITY_PUBLICATION.state !== "approved") return;
+  const approvedVersion = COMMUNITY_PUBLICATION.termsVersion;
+  assert.equal(approvedVersion, "report-terms.2026-12-24");
+  assert.equal(CURRENT_REPORT_TERMS.version, approvedVersion, "new reports consent to the approved version");
+  assert.deepEqual(REPORT_TERMS.map((t) => [t.version, t.publicationRights]),
+    [["report-terms.2026-09-30.draft", "pending"], [approvedVersion, "granted"]], "the draft never gains rights");
   for (const t of REPORT_TERMS) {
     if (/\.(draft|candidate)$/.test(t.version)) assert.equal(t.publicationRights, "pending", `${t.version} can never grant rights`);
   }
+  const document = readFileSync(repo(COMMUNITY_PUBLICATION.documentPath));
+  assert.deepEqual(decisionProblems(COMMUNITY_PUBLICATION, document, sha256), []);
+  assert.ok(!new TextDecoder().decode(document).includes(MAINTAINER_INPUT_MARKER));
+  assert.equal(COMMUNITY_PUBLICATION.termsUrl, "https://kounishiyuuki.github.io/MannerPath/terms/reports/");
   assert.deepEqual(
     [COMMUNITY_REGISTRY.publicationStatus, COMMUNITY_REGISTRY.licenseName, COMMUNITY_REGISTRY.licenseUrl, COMMUNITY_REGISTRY.attributionText],
-    ["blocked", null, null, null]);
+    ["approved", `MannerPath 利用者報告規約 (${approvedVersion})`, COMMUNITY_PUBLICATION.termsUrl, COMMUNITY_ATTRIBUTION_CANDIDATE]);
   const sources = readFileSync(repo("docs/SOURCES.md"), "utf8");
   const entry = sources.slice(sources.indexOf("`mannerpath-community-reports`"), sources.indexOf("### 台東区"));
-  assert.match(entry, /\| Publication status \| \*\*blocked\*\*/, "docs/SOURCES.md records the same decision");
+  assert.match(entry, /\| Publication status \| \*\*approved\*\*/, "docs/SOURCES.md records the same decision");
 
-  // The candidate is not a registered version, still needs maintainer input, and says it is a candidate.
+  // The candidate stays a candidate; it is never shown or consented to.
   const candidate = readFileSync(repo(COMMUNITY_TERMS_CANDIDATE_PATH), "utf8");
   assert.ok(candidate.includes(MAINTAINER_INPUT_MARKER) && candidate.includes("CANDIDATE"));
   assert.ok(!REPORT_TERMS.some((t) => t.documentPath === COMMUNITY_TERMS_CANDIDATE_PATH), "the candidate is never shown or consented to");
@@ -94,7 +103,7 @@ test("community:activate applies only a repository-approved decision, for exactl
     assert.equal(plan.ok, false);
     return plan.ok ? [] : plan.problems.join("; ");
   };
-  assert.match(String(refused(COMMUNITY_PUBLICATION, CURRENT_REPORT_TERMS.version)), /pending/, "the CLI cannot approve anything");
+  assert.match(String(refused({ state: "pending" }, CURRENT_REPORT_TERMS.version)), /pending/, "the CLI cannot approve anything");
   assert.match(String(refused(SIM_APPROVED, undefined)), /--terms-version/);
   assert.match(String(refused(SIM_APPROVED, "report-terms.2026-09-30.draft")), /is not the approved version/);
   assert.match(String(refused(SIM_SUSPENDED, SIM_VERSION)), /suspended/);
@@ -174,14 +183,15 @@ test("simulated activation: new version → consent → moderation → community
   await publishTiles(db, { now: isoSeconds(RECEIVED) });
   const officialBefore = officialPublished(db);
   assert.ok(officialBefore.length > 0);
-
   // Reports consented to the new version, to the draft, and to nothing.
   const fresh = await newSpot(db, HASHES[0], HERE, "N");
   const draft = await newSpot(db, HASHES[1], { latitude: 35.69501, longitude: 139.70501 }, "D", DRAFT);
   await assert.rejects(newSpot(db, HASHES[2], { latitude: 35.69801, longitude: 139.70801 }, "U", null), /has no terms consent/,
     "a report without consent cannot even back a community application");
 
-  // Before approval (decision pending): nothing community publishes.
+  // Before approval (decision pending): nothing community publishes. The source row is created from the repository
+  // decision by the first application above, so reset it to the pre-approval state, whatever that decision now is.
+  applyDecisionToRows(db, { state: "pending" });
   await publishTiles(db, { now: isoSeconds(APPLY) });
   assert.ok(![fresh, draft].some((s) => published(db, s.spotId)), "pending: no community spot publishes");
 

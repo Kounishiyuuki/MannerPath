@@ -42,7 +42,8 @@ class LegalPrepTests(unittest.TestCase):
         self.assertIn(digest(draft), registry)
         self.assertIn('publicationRights: "pending"', registry)
         decision = (ROOT / 'services/api/src/reports/community-publication.ts').read_text()
-        self.assertIn('COMMUNITY_PUBLICATION: CommunityPublicationDecision = { state: "pending" }', decision)
+        # Approved 2026-12-24 as a NEW version; the draft above keeps "pending" rights forever.
+        self.assertIn('state: "approved",\n  termsVersion: "report-terms.2026-12-24",', decision)
         self.assertIn('MAINTAINER-INPUT', (ROOT / 'docs/legal/REPORT_TERMS_CANDIDATE.md').read_text())
 
     def test_bilingual_candidates_keep_approval_and_privacy_boundaries(self):

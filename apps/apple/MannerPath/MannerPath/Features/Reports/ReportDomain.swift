@@ -69,6 +69,7 @@ nonisolated enum ReportTerms {
 
     static let documents: [Document] = [
         Document(version: "report-terms.2026-09-30.draft", isDraft: true),
+        Document(version: "report-terms.2026-12-24", isDraft: false),
     ]
 
     static func document(for version: String) -> Document? {

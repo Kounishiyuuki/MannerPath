@@ -30,7 +30,7 @@ import { publishTiles } from "../src/tiles/publish.ts";
 import { sequentialSpotIds } from "./support/fixture.ts";
 import { importAllReviewedSources } from "./support/reviewed-fixtures.ts";
 import { SqliteD1, applyPromotionBundle, migratedSqlite, reportsD1 } from "./support/sqlite-d1.ts";
-import { type Stores, proposeEffect, proposeNewSpot, stores } from "./support/community.ts";
+import { DRAFT_TERMS_VERSION, type Stores, blockCommunitySource, proposeEffect, proposeNewSpot, stores as pairedStores } from "./support/community.ts";
 import { v1TileRows } from "./support/tiles.ts";
 import { approveEvidencePhoto } from "./support/evidence-photo.ts";
 
@@ -44,9 +44,17 @@ const APPLY = new Date("2026-09-25T03:00:00Z");
 const NOTE = "公開準備テスト用メモ QKV-2291";
 const OBSERVED = "2026-07-07";
 const INSTALL = "8f1c4d2e-0a3b-4c5d-8e9f-0a1b2c3d4e5f";
-const TERMS = CURRENT_REPORT_TERMS.version;
+const TERMS = DRAFT_TERMS_VERSION;
 const HASHES = ["0123456789abcdef", "fedcba9876543210", "0f1e2d3c4b5a6978", "1111222233334444"].map((h) => h.repeat(4));
 const SIM_ATTRIBUTION = "TEST ONLY simulated community attribution";
+
+// ---- the pre-approval state, built explicitly (TEST ONLY) ---------------------------------------------------
+// Reports consent to the draft terms and the community source row starts blocked, whatever the repository decision is.
+async function stores() {
+  const s = pairedStores();
+  await blockCommunitySource(s.data, isoSeconds(RECEIVED));
+  return s;
+}
 
 // ---- simulation of the future approval (TEST ONLY) -----------------------------------------------------------
 const approveSourceRow = (db: SqliteD1) => db.raw.prepare(
@@ -57,7 +65,7 @@ const setTermsRights = (db: SqliteD1, rights: "pending" | "granted" | "revoked")
 ).run(rights, TERMS);
 const SIMULATED_REGISTRY: PromotionRegistry = {
   source: (id) => id === COMMUNITY_SOURCE_ID
-    ? { ...COMMUNITY_REGISTRY, publicationStatus: "approved", attributionText: SIM_ATTRIBUTION }
+    ? { ...COMMUNITY_REGISTRY, licenseName: null, licenseUrl: null, publicationStatus: "approved", attributionText: SIM_ATTRIBUTION }
     : reviewedSource(id),
   terms: (v) => ({ ...reviewedTerms(v), publicationRights: "granted" }),
 };
@@ -101,20 +109,24 @@ const publishedMunicipalSpot = (db: SqliteD1) => one(db, "SELECT spot_id FROM ti
 
 // =============================================================================================================
 // 1. Terms and consent
-test("terms registry: the draft document is pinned by hash, is the current version, and grants no rights", async () => {
+test("terms registry: every document is pinned by hash; the draft grants no rights; the current version is the approved one", async () => {
   const { readFileSync } = await import("node:fs");
   const { createHash } = await import("node:crypto");
   for (const terms of REPORT_TERMS) {
     const bytes = readFileSync(new URL(`../../../${terms.documentPath}`, import.meta.url));
     assert.equal(createHash("sha256").update(bytes).digest("hex"), terms.documentSha256, `${terms.documentPath} changed without a new terms version`);
   }
-  assert.equal(CURRENT_REPORT_TERMS.publicationRights, "pending", "the draft must not grant publication rights (Issue #124)");
-  assert.match(readFileSync(new URL(`../../../${CURRENT_REPORT_TERMS.documentPath}`, import.meta.url), "utf8"),
+  const draft = REPORT_TERMS.find((t) => t.version === DRAFT_TERMS_VERSION);
+  assert.equal(draft?.publicationRights, "pending", "the draft must not grant publication rights (Issue #124)");
+  assert.match(readFileSync(new URL(`../../../${draft!.documentPath}`, import.meta.url), "utf8"),
     /DRAFT — requires legal\/maintainer approval before production/);
-  assert.equal(COMMUNITY_REGISTRY.publicationStatus, "blocked", "the community source stays blocked (Issue #124)");
+  // Approved 2026-12-24 (Issue #124): new reports consent to the approved version, never to the draft.
+  assert.notEqual(CURRENT_REPORT_TERMS.version, DRAFT_TERMS_VERSION);
+  assert.equal(CURRENT_REPORT_TERMS.publicationRights, "granted");
+  assert.equal(COMMUNITY_REGISTRY.publicationStatus, "approved");
 
   const config = await (await app.request("/v1/config", {}, {} as any)).json() as Row;
-  assert.equal(config.reports.termsVersion, TERMS);
+  assert.equal(config.reports.termsVersion, CURRENT_REPORT_TERMS.version);
 });
 
 test("an old report has no consent; a new consented report is distinguishable; an outdated version is refused", async () => {
@@ -125,21 +137,25 @@ test("an old report has no consent; a new consented report is distinguishable; a
 
   const legacy = await post(base);
   assert.equal(legacy.status, 201);
-  const consented = await post({ ...base, acceptedTermsVersion: TERMS });
+  const CURRENT = CURRENT_REPORT_TERMS.version;
+  const consented = await post({ ...base, acceptedTermsVersion: CURRENT });
   assert.equal(consented.status, 201);
   const rows = all(db, "SELECT report_id, accepted_terms_version FROM reports ORDER BY received_at, report_id");
   const byId = new Map(rows.map((r) => [r.report_id, r.accepted_terms_version]));
   assert.equal(byId.get(((await legacy.json()) as Row).reportId), null, "a report without consent stores no version");
-  assert.equal(byId.get(((await consented.json()) as Row).reportId), TERMS);
+  assert.equal(byId.get(((await consented.json()) as Row).reportId), CURRENT);
   // Consent is recorded in the report store against the document; rights are never written there (ADR-0014).
   assert.deepEqual(one(db, "SELECT terms_version, document_sha256 FROM report_terms_documents"),
-    { terms_version: TERMS, document_sha256: CURRENT_REPORT_TERMS.documentSha256 });
+    { terms_version: CURRENT, document_sha256: CURRENT_REPORT_TERMS.documentSha256 });
   assert.equal(all(db, "SELECT name FROM pragma_table_info('report_terms_documents')").some((c) => c.name === "publication_rights"), false);
   assert.equal(count(data, "report_terms_versions"), 0, "a report writes nothing canonical, not even the terms mirror");
 
   const outdated = await post({ ...base, acceptedTermsVersion: "report-terms.1999-01-01" });
   assert.equal(outdated.status, 409);
   assert.equal(((await outdated.json()) as Row).error, "termsVersionOutdated");
+  const draftConsent = await post({ ...base, acceptedTermsVersion: DRAFT_TERMS_VERSION });
+  assert.equal(draftConsent.status, 409, "consent to the draft is not consent to the approved terms");
+  assert.equal(((await draftConsent.json()) as Row).error, "termsVersionOutdated");
   const malformed = await post({ ...base, acceptedTermsVersion: "Report Terms!" });
   assert.equal(malformed.status, 400);
   assert.equal(count(db, "reports"), 2, "a refused consent stores nothing");
@@ -168,7 +184,7 @@ test("no retroactive rights: consent is immutable, survives redaction, and a leg
 // =============================================================================================================
 // 2. The rights gate on community publication
 test("blocked source never publishes, even with consent and granted terms; the database refuses it too", async () => {
-  const s = stores();
+  const s = await stores();
   const db = s.data;
   await importAllReviewedSources(db, isoSeconds(RECEIVED));
   const { spotId } = await communitySpot(s, { latitude: 35.71201, longitude: 139.77701 }, [HASHES[0], HASHES[1]], "C");
@@ -187,7 +203,7 @@ test("blocked source never publishes, even with consent and granted terms; the d
 });
 
 test("approved simulation publishes; revoking the terms or the source removes it at the next publish", async () => {
-  const s = stores();
+  const s = await stores();
   const db = s.data;
   await importAllReviewedSources(db, isoSeconds(RECEIVED));
   await publishTiles(db, { now: isoSeconds(RECEIVED) });
@@ -229,7 +245,7 @@ test("approved simulation publishes; revoking the terms or the source removes it
 });
 
 test("a community spot whose reports lack a common consent never publishes, even fully approved", async () => {
-  const s = stores();
+  const s = await stores();
   const db = s.data;
   const legacyPair = await communitySpot(s, { latitude: 35.6, longitude: 139.6 }, [HASHES[0], HASHES[1]], "L", [null, null]);
   const mixedPair = await communitySpot(s, { latitude: 35.61, longitude: 139.61 }, [HASHES[2], HASHES[3]], "M", [TERMS, null]);
@@ -246,7 +262,7 @@ test("a community spot whose reports lack a common consent never publishes, even
 // =============================================================================================================
 // 3. Promotion v3 with the additive community source
 test("promotion v3 carries several additive community releases to a fresh database; nothing personal travels", async () => {
-  const s = stores();
+  const s = await stores();
   const db = s.data;
   await importAllReviewedSources(db, isoSeconds(RECEIVED));
   await publishTiles(db, { now: isoSeconds(RECEIVED) });
@@ -262,8 +278,9 @@ test("promotion v3 carries several additive community releases to a fresh databa
   setTermsRights(db, "granted");
   await publishTiles(db, { now: isoSeconds(APPLY) });
   assert.ok(published(db, first.spotId) && published(db, second.spotId));
-  // The reviewed lists in code still say blocked/pending: without the simulated registry the export refuses the published spots.
-  await assert.rejects(buildMultiSourcePromotionBundle(db), /draw existence evidence from another release/);
+  // The rows simulate the draft-era approval, which the reviewed lists in code do not record: without the simulated
+  // registry the export refuses the published spots (a draft consent never matches the approved code registry).
+  await assert.rejects(buildMultiSourcePromotionBundle(db), /draw existence evidence from another release|does not match the reviewed registry entry/);
 
   let statements = 0;
   const boundedDb: Db = {
@@ -308,7 +325,7 @@ test("promotion v3 carries several additive community releases to a fresh databa
 });
 
 test("promotion v3 target refuses an additive bundle whose community release is dropped or whose terms row is missing", async () => {
-  const s = stores();
+  const s = await stores();
   const db = s.data;
   await importAllReviewedSources(db, isoSeconds(RECEIVED));
   const first = await communitySpot(s, { latitude: 35.71201, longitude: 139.77701 }, [HASHES[0], HASHES[1]], "C");
@@ -330,7 +347,7 @@ test("promotion v3 target refuses an additive bundle whose community release is 
 // =============================================================================================================
 // 4. Existing-spot report effects (Issue #127)
 async function effectsWorld() {
-  const s = stores();
+  const s = await stores();
   const db = s.data;
   await importAllReviewedSources(db, isoSeconds(RECEIVED));
   await publishTiles(db, { now: isoSeconds(RECEIVED) });
@@ -432,7 +449,8 @@ test("approved simulation: a prohibited hold withholds the spot, is idempotent, 
   await applyCommunityEffect(db, applicationId, { now: APPLY });
   approveSourceRow(db);
   setTermsRights(db, "granted");
-  assert.deepEqual((await holdCommunityEffect(db, applicationId, { now: APPLY })).status, "blocked", "the reviewed registry in code still says blocked");
+  assert.deepEqual((await holdCommunityEffect(db, applicationId, { now: APPLY, sourceApprovedInCode: false })).status, "blocked",
+    "a reviewed registry in code that says blocked refuses the hold");
 
   const held = await holdCommunityEffect(db, applicationId, { now: APPLY, sourceApprovedInCode: true });
   assert.equal(held.status, "held");

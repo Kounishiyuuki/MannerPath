@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { app } from "../src/app.ts";
 import { isoSeconds } from "../src/db.ts";
-import { COMMUNITY_ADAPTER, COMMUNITY_SOURCE_ID, communityArtifact, observeCommunityRecord } from "../src/pipeline/community-adapter.ts";
+import { COMMUNITY_ADAPTER, COMMUNITY_REGISTRY, COMMUNITY_SOURCE_ID, communityArtifact, observeCommunityRecord } from "../src/pipeline/community-adapter.ts";
 import {
   CommunityReconciliationError, applyCommunityApplication, withdrawCommunityApplication,
 } from "../src/pipeline/community-reconciliation.ts";
@@ -28,7 +28,7 @@ import { publishTiles } from "../src/tiles/publish.ts";
 import { sequentialSpotIds } from "./support/fixture.ts";
 import { importAllReviewedSources } from "./support/reviewed-fixtures.ts";
 import { SqliteD1 } from "./support/sqlite-d1.ts";
-import { type Stores, proposeNewSpot, stores } from "./support/community.ts";
+import { DRAFT_TERMS_VERSION, PRE_APPROVAL_REGISTRY, type Stores, blockCommunitySource, proposeNewSpot, stores } from "./support/community.ts";
 import { v1TileBody } from "./support/tiles.ts";
 import { approveEvidencePhoto } from "./support/evidence-photo.ts";
 
@@ -84,11 +84,11 @@ const canonicalCounts = (db: SqliteD1) => Object.fromEntries(
 const approveCommunityForSimulation = (db: SqliteD1) => db.raw.prepare(
   "UPDATE sources SET publication_status = 'approved', attribution_text = 'TEST ONLY simulated community attribution' WHERE source_id = ?",
 ).run(COMMUNITY_SOURCE_ID);
-// TEST ONLY: simulates the legal/maintainer approval of the draft terms (Issue #124), which only a reviewed change to
-// REPORT_TERMS may make in reality.
+// TEST ONLY: simulates granting the draft terms row, which only a reviewed change to REPORT_TERMS may do in reality
+// (the real approval, Issue #124, is a new version; the draft never gains rights).
 const grantTermsForSimulation = (db: SqliteD1) => db.raw.prepare(
   "UPDATE report_terms_versions SET publication_rights = 'granted' WHERE terms_version = ?",
-).run(CURRENT_REPORT_TERMS.version);
+).run(DRAFT_TERMS_VERSION);
 
 // 1-3 ------------------------------------------------------------------------------------------------------
 test("pending, rejected and accepted-but-not-queued reports cannot back an application", async () => {
@@ -303,11 +303,16 @@ test("the userReport source comes only from the reviewed registry, and nothing r
   const db = new SqliteD1();
   await assert.rejects(ensureReviewedSource(db, "some-community-source", isoSeconds(APPLY)), /not a reviewed source/);
   await ensureReviewedSource(db, COMMUNITY_SOURCE_ID, isoSeconds(APPLY));
+  // The reviewed registry entry follows the maintainer decision (approved 2026-12-24, Issue #124).
   assert.deepEqual(one(db, "SELECT kind, publication_status, attribution_text FROM sources WHERE source_id = ?", COMMUNITY_SOURCE_ID),
-    { kind: "userReport", publication_status: "blocked", attribution_text: null });
-  // A hand-approved row is put back to the reviewed status by the registry upgrade path.
+    { kind: "userReport", publication_status: COMMUNITY_REGISTRY.publicationStatus, attribution_text: COMMUNITY_REGISTRY.attributionText });
+  // A hand-changed row is put back to the reviewed status by the registry upgrade path, in either direction.
   approveCommunityForSimulation(db);
-  assert.equal((await applyReviewedSourceRegistry(db, COMMUNITY_SOURCE_ID, isoSeconds(APPLY))).publicationStatus, "blocked");
+  assert.equal((await applyReviewedSourceRegistry(db, COMMUNITY_SOURCE_ID, isoSeconds(APPLY))).status, "updated");
+  await blockCommunitySource(db, isoSeconds(APPLY));
+  assert.equal((await applyReviewedSourceRegistry(db, COMMUNITY_SOURCE_ID, isoSeconds(APPLY))).publicationStatus, COMMUNITY_REGISTRY.publicationStatus);
+  assert.equal(one(db, "SELECT publication_status FROM sources WHERE source_id = ?", COMMUNITY_SOURCE_ID).publication_status, COMMUNITY_REGISTRY.publicationStatus);
+  await blockCommunitySource(db, isoSeconds(APPLY));
 
   // A community release resolved without an applied application is refused by the database, and nothing is written.
   const { releaseId } = await ingestRelease(db, COMMUNITY_ADAPTER, communityArtifact({
@@ -337,13 +342,14 @@ test("the userReport source comes only from the reviewed registry, and nothing r
 test("simulated approval: a community spot passes the ordinary publication gate, carries its evidence label, and meets municipal spots only as a cross-source candidate", async () => {
   const s = stores();
   const db = s.data;
+  await blockCommunitySource(db, isoSeconds(RECEIVED));
   await importAllReviewedSources(db, isoSeconds(RECEIVED));
   const taito = one(db, `SELECT s.spot_id, s.latitude, s.longitude FROM spots s JOIN spot_field_provenance p ON p.spot_id = s.spot_id AND p.field = 'existence'
     JOIN source_records r ON r.record_id = p.record_id JOIN source_releases rel ON rel.release_id = r.release_id
     WHERE rel.source_id = 'taito-public-smoking-areas' AND s.publication_hold IS NULL ORDER BY s.spot_id LIMIT 1`);
   const nearTaito = { latitude: Math.round((taito.latitude + 0.0002) * 1e5) / 1e5, longitude: taito.longitude };
-  const a = await queuedReport(s.reports, HASH_A, nearTaito, CURRENT_REPORT_TERMS.version);
-  const b = await queuedReport(s.reports, HASH_B, nearTaito, CURRENT_REPORT_TERMS.version);
+  const a = await queuedReport(s.reports, HASH_A, nearTaito, DRAFT_TERMS_VERSION);
+  const b = await queuedReport(s.reports, HASH_B, nearTaito, DRAFT_TERMS_VERSION);
   const applicationId = await proposeNewSpot(s, { reportIds: [a, b], locationReportId: a, decidedBy: "reviewer-1", now: APPLY });
   const { spotId } = await applyCommunityApplication(db, applicationId, { now: APPLY, newSpotId: sequentialSpotIds("C") }) as { spotId: string };
 
@@ -379,24 +385,25 @@ test("simulated approval: a community spot passes the ordinary publication gate,
 test("promotion: report and reconciliation tables never travel; a blocked community release is left out, and a published one is refused", async () => {
   const s = stores();
   const db = s.data;
+  await blockCommunitySource(db, isoSeconds(RECEIVED));
   await importAllReviewedSources(db, isoSeconds(RECEIVED));
   const { a, b, applicationId } = await proposed(s);
   const { releaseId, spotId } = await applyCommunityApplication(db, applicationId, { now: APPLY, newSpotId: sequentialSpotIds("C") }) as { releaseId: number; spotId: string };
   await publishTiles(db, { now: isoSeconds(APPLY) });
 
-  const bundle = await buildMultiSourcePromotionBundle(db);
+  const bundle = await buildMultiSourcePromotionBundle(db, { registry: PRE_APPROVAL_REGISTRY });
   assert.equal(bundle.manifest.sources.some((s: any) => s.sourceId === COMMUNITY_SOURCE_ID), false, "an additive release is never current");
   for (const needle of [COMMUNITY_SOURCE_ID, applicationId, a, b, spotId, NOTE, HASH_A, "INSERT INTO reports", "INSERT INTO report_moderation", "community_reconciliation",
     "community_artifact_ledger", "community_evidence_reports", "app_attest", "report_review"]) {
     assert.ok(!bundle.sql.includes(needle), `bundle carries ${needle}`);
   }
   // Naming the community release is refused (not current, not approved); so is a published community spot.
-  await assert.rejects(buildMultiSourcePromotionBundle(db, { releaseIds: [releaseId] }), /not its source's current release|blocked|not approved/);
+  await assert.rejects(buildMultiSourcePromotionBundle(db, { releaseIds: [releaseId], registry: PRE_APPROVAL_REGISTRY }), /not its source's current release|blocked|not approved/);
   // A hand-approved row alone publishes nothing (no consent, terms not granted) and adds nothing to the bundle:
-  // the reviewed registry in code still says blocked. The approved simulation is test/community-publication-readiness.test.ts.
+  // the reviewed registry (here, as before the approval) says blocked. The approved simulation is test/community-publication-readiness.test.ts.
   approveCommunityForSimulation(db);
   await publishTiles(db, { now: isoSeconds(APPLY) });
   assert.equal(one(db, "SELECT count(*) AS n FROM tile_snapshot_spots WHERE spot_id = ?", spotId).n, 0);
-  assert.equal((await buildMultiSourcePromotionBundle(db)).sql, bundle.sql, "a blocked community source leaves the bundle bytes unchanged");
-  await assert.rejects(buildMultiSourcePromotionBundle(db, { releaseIds: [releaseId] }), /not approved in REVIEWED_SOURCES/);
+  assert.equal((await buildMultiSourcePromotionBundle(db, { registry: PRE_APPROVAL_REGISTRY })).sql, bundle.sql, "a blocked community source leaves the bundle bytes unchanged");
+  await assert.rejects(buildMultiSourcePromotionBundle(db, { releaseIds: [releaseId], registry: PRE_APPROVAL_REGISTRY }), /not approved in REVIEWED_SOURCES/);
 });

@@ -37,7 +37,7 @@ import { SOURCE_ADAPTERS } from "../src/pipeline/adapters.ts";
 import { SENDAI_SOURCE_ID } from "../src/pipeline/sendai-adapter.ts";
 import { importAllReviewedSources } from "./support/reviewed-fixtures.ts";
 import { SqliteD1, applyPromotionBundle, migratedSqlite, reportsD1 } from "./support/sqlite-d1.ts";
-import { proposeConfirmation, proposeEffect, proposeNewSpot, reportsOf, storesOf } from "./support/community.ts";
+import { DRAFT_TERMS_VERSION, blockCommunitySource, proposeConfirmation, proposeEffect, proposeNewSpot, reportsOf, storesOf } from "./support/community.ts";
 import { assertNothingPrivate, publicSurface } from "./support/public-surface.ts";
 import { v1TileRows } from "./support/tiles.ts";
 import { v1TileBody } from "./support/tiles.ts";
@@ -50,7 +50,8 @@ const all = (db: SqliteD1, sql: string, ...p: any[]) => db.raw.prepare(sql).all(
 const RECEIVED = new Date("2026-09-21T03:00:00Z");
 const APPLY = new Date("2026-09-25T03:00:00Z");
 const LATER = new Date("2026-10-02T03:00:00Z");
-const TERMS = CURRENT_REPORT_TERMS.version;
+// The pre-approval state, built explicitly: reports consent to the draft and the community source starts blocked.
+const TERMS = DRAFT_TERMS_VERSION;
 const INSTALL = "8f1c4d2e-0a3b-4c5d-8e9f-0a1b2c3d4e5f";
 const NOTE = "多信頼度テスト用メモ MCF-4471";
 const HOST_NAME = "テスト用店舗名 HNQ-0192";
@@ -123,6 +124,7 @@ async function verifiedSpot(db: SqliteD1, claims: [Claim | null, Claim | null], 
 
 async function world() {
   const db = new SqliteD1();
+  await blockCommunitySource(db, isoSeconds(RECEIVED));
   await importAllReviewedSources(db, isoSeconds(RECEIVED));
   await publishTiles(db, { now: isoSeconds(RECEIVED) });
   return db;
@@ -291,7 +293,7 @@ test("explicit claims round-trip: smoking-permitted café, customersOnly access,
 test("the report API accepts a structured claim only on a new-spot report, and validates it", async () => {
   const db = reportsD1();
   const post = (body: unknown) => app.request("/v1/reports", { method: "POST", body: JSON.stringify(body) }, { DB: new SqliteD1(), REPORTS_DB: db } as any);
-  const base = { schemaVersion: 1, type: "missing", proposedLocation: HERE, installId: INSTALL, acceptedTermsVersion: TERMS };
+  const base = { schemaVersion: 1, type: "missing", proposedLocation: HERE, installId: INSTALL, acceptedTermsVersion: CURRENT_REPORT_TERMS.version };
   const ok = await post({ ...base, claim: { ...ASHTRAY_AT_STORE, hostName: HOST_NAME, hoursNote: HOURS_NOTE, supportsPaper: "yes" } });
   assert.equal(ok.status, 201);
   assert.deepEqual(Object.values(one(db, "SELECT claim_spot_type, claim_host_type, claim_access_type, claim_supports_paper, claim_host_name, claim_hours_note FROM reports")),
