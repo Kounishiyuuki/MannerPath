@@ -395,9 +395,14 @@ def inspect(path, unsigned, wrapper_release=False, distribution=False):
         fail("iPhone app: MannerPathAPIBaseURL must match the production Release origin")
     if infos["iPhone app"].get("MannerPathPublicSiteURL") != PUBLIC_SITE:
         fail("iPhone app: MannerPathPublicSiteURL must match the production public site")
-    # v1.0 is browse-first (ADR-0022): the report capability ships off until its activation gate changes this check.
-    if infos["iPhone app"].get("MannerPathReportsEnabled") in ("YES", True):
-        fail("iPhone app: MannerPathReportsEnabled must be off in the v1.0 Release build")
+    # v1.0 is browse-first (ADR-0022): the report capability ships off. From v1.1 it ships on (terms approved
+    # 2026-12-24, Issue #124); intake stays gated by the server (/v1/config, the App Attest build allow-list).
+    reports_on = infos["iPhone app"].get("MannerPathReportsEnabled") in ("YES", True)
+    if infos["iPhone app"].get("CFBundleShortVersionString") == "1.0":
+        if reports_on:
+            fail("iPhone app: MannerPathReportsEnabled must be off in the v1.0 Release build")
+    elif not reports_on:
+        fail("iPhone app: MannerPathReportsEnabled must be on in the v1.1+ Release build")
     version = infos["iPhone app"].get("CFBundleVersion")
     if not version:
         fail("iPhone app: CFBundleVersion missing; App Attest server allowlisting needs it")

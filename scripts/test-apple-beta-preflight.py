@@ -123,6 +123,31 @@ class PreflightTests(unittest.TestCase):
                 self.check()
             info_path.write_bytes(plistlib.dumps(original))
 
+    def test_reports_flag_follows_the_version(self):
+        info_path = self.app / "Info.plist"
+        original = plistlib.loads(info_path.read_bytes())
+        for flag, should_fail in ((None, True), ("NO", True), ("YES", False), (True, False)):
+            with self.subTest(flag=flag):
+                infos = []
+                for path in self.paths:
+                    plist = path / "Info.plist"
+                    info = plistlib.loads(plist.read_bytes())
+                    infos.append((plist, info))
+                    plist.write_bytes(plistlib.dumps({**info, "CFBundleShortVersionString": "1.1"}))
+                info = plistlib.loads(info_path.read_bytes())
+                info.pop("MannerPathReportsEnabled", None)
+                if flag is not None:
+                    info["MannerPathReportsEnabled"] = flag
+                info_path.write_bytes(plistlib.dumps(info))
+                if should_fail:
+                    with self.assertRaisesRegex(ValueError, "must be on in the v1.1"):
+                        self.check()
+                else:
+                    self.check()
+                for plist, before in infos:
+                    plist.write_bytes(plistlib.dumps(before))
+        info_path.write_bytes(plistlib.dumps(original))
+
     def test_missing_privacy_and_mismatched_embedded_version_fail(self):
         privacy = self.paths[2] / "PrivacyInfo.xcprivacy"
         privacy.unlink()
