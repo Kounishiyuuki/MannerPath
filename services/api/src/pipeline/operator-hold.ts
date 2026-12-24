@@ -70,20 +70,28 @@ export async function holdCommunitySpot(
   return { status: "held", spotId: opts.spotId, publish: plan.report };
 }
 
-/** Lifts the active hold of one spot and republishes, in one db.batch. Without an active hold: `notHeld`, no write. */
+/**
+ * Lifts exactly the hold the operator confirmed (its operationId) and republishes, in one db.batch. The UPDATE is
+ * pinned to that hold_id with no `lifted_at IS NULL` filter: if the hold was lifted after it was read (and perhaps a
+ * newer hold placed), the 0035 lift-only trigger aborts the whole batch, tile rewrites included, so a stale lift can
+ * never release a newer hold. A hold that is already lifted is `alreadyLifted` with no write (an idempotent retry).
+ */
 export async function liftCommunitySpotHold(
-  db: Db, opts: { spotId: string; basis: OperatorLiftBasis; liftedBy: string; now: Date },
-): Promise<{ status: "lifted"; spotId: string; publish: PublishReport } | { status: "notHeld"; spotId: string }> {
+  db: Db, opts: { spotId: string; operationId: string; basis: OperatorLiftBasis; liftedBy: string; now: Date },
+): Promise<{ status: "lifted"; spotId: string; publish: PublishReport } | { status: "alreadyLifted"; spotId: string }> {
   if (!OPERATOR_LIFT_BASES.includes(opts.basis)) throw new OperatorHoldError(`operator hold: unknown lift basis ${opts.basis} (${OPERATOR_LIFT_BASES.join("|")})`);
   if (!ACTOR.test(opts.liftedBy)) throw new OperatorHoldError("operator hold: liftedBy must be 1-64 characters");
-  const active = await db.prepare("SELECT 1 AS n FROM operator_spot_holds WHERE spot_id = ? AND lifted_at IS NULL").bind(opts.spotId).first();
-  if (!active) return { status: "notHeld", spotId: opts.spotId };
+  const hold = await db.prepare("SELECT hold_id, spot_id, lifted_at FROM operator_spot_holds WHERE operation_id = ?")
+    .bind(opts.operationId).first<{ hold_id: number; spot_id: string; lifted_at: string | null }>();
+  if (!hold) throw new OperatorHoldError(`operator hold: no hold with operation ${opts.operationId}`);
+  if (hold.spot_id !== opts.spotId) throw new OperatorHoldError(`operator hold: operation ${opts.operationId} held ${hold.spot_id}, not ${opts.spotId}`);
+  if (hold.lifted_at !== null) return { status: "alreadyLifted", spotId: opts.spotId };
   const now = isoSeconds(opts.now);
   const plan = await planTilePublication(db, { now, pending: { liftingSpotId: opts.spotId } });
   // The lift first: the tile_snapshot_spots trigger refuses a spot whose hold is still active.
   await db.batch([
-    db.prepare("UPDATE operator_spot_holds SET lifted_at = ?, lifted_by = ?, lift_basis = ? WHERE spot_id = ? AND lifted_at IS NULL")
-      .bind(now, opts.liftedBy, opts.basis, opts.spotId),
+    db.prepare("UPDATE operator_spot_holds SET lifted_at = ?, lifted_by = ?, lift_basis = ? WHERE hold_id = ?")
+      .bind(now, opts.liftedBy, opts.basis, hold.hold_id),
     ...plan.statements,
   ]);
   return { status: "lifted", spotId: opts.spotId, publish: plan.report };

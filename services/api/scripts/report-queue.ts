@@ -41,7 +41,7 @@
 //   apply ca_... | withdraw ca_...
 // DB (local canonical) — the operator's per-spot unpublication of a community spot (ADR-0024, report terms §8):
 //   spot-hold <spotId> <inaccurate|rightsInfringement|personalInformation|other> <heldBy> <operationId> <spotId again>
-//   spot-lift <spotId> <correctedAndReviewed|heldInError> <liftedBy> | spot-holds
+//   spot-lift <spotId> <operationId of the hold> <correctedAndReviewed|heldInError> <liftedBy> | spot-holds
 //   Then promotion (docs/OPERATIONS.md) carries the change to staging/production. Holds never travel; a held spot
 //   is simply absent from every bundle, and no re-import or re-apply publishes it again before an explicit lift.
 //   effects | effect-apply ce_... | effect-hold ce_... | effect-lift ce_... <liftedBy> | effect-withdraw ce_...
@@ -218,9 +218,9 @@ try {
     json(await holdCommunitySpot(data, { spotId, reason: reason as OperatorHoldReason, heldBy, operationId, now }));
     console.error("next: promotion (docs/OPERATIONS.md) removes the spot from staging/production; this step changed only the local canonical DB");
   } else if (command === "spot-lift") {
-    const [spotId, basis, liftedBy] = args;
-    if (!spotId || !basis || !liftedBy) throw new Error(`usage: spot-lift <spotId> <${OPERATOR_LIFT_BASES.join("|")}> <liftedBy>`);
-    json(await liftCommunitySpotHold(data, { spotId, basis: basis as OperatorLiftBasis, liftedBy, now }));
+    const [spotId, operationId, basis, liftedBy] = args;
+    if (!spotId || !operationId || !basis || !liftedBy) throw new Error(`usage: spot-lift <spotId> <operationId of the hold> <${OPERATOR_LIFT_BASES.join("|")}> <liftedBy>`);
+    json(await liftCommunitySpotHold(data, { spotId, operationId, basis: basis as OperatorLiftBasis, liftedBy, now }));
   } else if (command === "spot-holds") {
     json(await listOperatorHolds(data));
   } else if (command === "withdraw") {

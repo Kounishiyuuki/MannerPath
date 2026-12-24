@@ -28,7 +28,8 @@ store minimized a report only on the 90-day schedule.
    so the next promotion (`docs/OPERATIONS.md`) drops it from staging/production.
 4. **Idempotent and auditable.** A retry with the same `operationId` for the same spot and reason is `alreadyApplied`;
    any other reuse, or a second hold on a held spot, is refused. Rows are append-only; the only update is one lift
-   (`spot-lift <spotId> <correctedAndReviewed|heldInError> <liftedBy>`), which republishes. Rows are never deleted.
+   (`spot-lift <spotId> <operationId> <correctedAndReviewed|heldInError> <liftedBy>`), which republishes. The lift names the
+   hold it releases and is pinned to that row, so a stale lift can never release a newer hold. Rows are never deleted.
 5. **Early redaction of one report.** `reports:moderate -- redact-report <reportId> <reportId again>` runs exactly the
    90-day minimization statement for that report now (`redactReportNow`, shared with retention): personal fields
    become NULL, the receipt retires, and the 0012 trigger clears its corrections. It needs no migration. Full erasure

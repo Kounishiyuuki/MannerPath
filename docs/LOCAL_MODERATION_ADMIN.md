@@ -174,7 +174,7 @@ For a published user-report place that turns out wrong, infringing or carrying p
 npm run reports:moderate -- spot-hold <spotId> personalInformation <運営者名> "$(uuidgen)" <spotId>
 npm run reports:moderate -- spot-holds                       # who held what, why and when
 # then the existing promotion carries the removal to staging/production (docs/OPERATIONS.md)
-npm run reports:moderate -- spot-lift <spotId> correctedAndReviewed <運営者名>   # republish after review
+npm run reports:moderate -- spot-lift <spotId> <holdのoperationId> correctedAndReviewed <運営者名>   # republish after review
 ```
 
 The spot id is typed twice on purpose. Re-running with the same operation id is a no-op; official-source places are

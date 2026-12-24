@@ -348,8 +348,50 @@ test("operator spot hold (ADR-0024): one community spot leaves publication and p
   assert.deepEqual(officialPublished(promoted), officialBefore);
 
   // The lift restores it; a second lift writes nothing.
-  assert.equal((await liftCommunitySpotHold(db, { spotId: target.spotId, basis: "correctedAndReviewed", liftedBy: "operator", now: APPLY })).status, "lifted");
+  await assert.rejects(liftCommunitySpotHold(db, { spotId: other.spotId, operationId, basis: "heldInError", liftedBy: "operator", now: APPLY }), /not sp_/,
+    "a lift names the hold of this spot");
+  assert.equal((await liftCommunitySpotHold(db, { spotId: target.spotId, operationId, basis: "correctedAndReviewed", liftedBy: "operator", now: APPLY })).status, "lifted");
   assert.ok(published(db, target.spotId));
-  assert.equal((await liftCommunitySpotHold(db, { spotId: target.spotId, basis: "heldInError", liftedBy: "operator", now: APPLY })).status, "notHeld");
+  assert.equal((await liftCommunitySpotHold(db, { spotId: target.spotId, operationId, basis: "correctedAndReviewed", liftedBy: "operator", now: APPLY })).status, "alreadyLifted");
   assert.ok((await buildMultiSourcePromotionBundle(db, { registry: simRegistry(SIM_APPROVED) })).sql.includes(target.spotId));
 });
+
+test("operator spot hold: a stale lift never releases a newer hold, sequentially or interleaved with the batch", async () => {
+  const { holdCommunitySpot, liftCommunitySpotHold, listOperatorHolds } = await import("../src/pipeline/operator-hold.ts");
+  const db = new SqliteD1();
+  await importAllReviewedSources(db, isoSeconds(RECEIVED));
+  const target = await newSpot(db, HASHES[0], HERE, "S");
+  applyDecisionToRows(db, SIM_APPROVED);
+  await publishTiles(db, { now: isoSeconds(APPLY) });
+  const hold = (operationId: string) => holdCommunitySpot(db, { spotId: target.spotId, reason: "inaccurate", heldBy: "operator", operationId, now: APPLY });
+  const lift = (on: typeof db, operationId: string) => liftCommunitySpotHold(on, { spotId: target.spotId, operationId, basis: "correctedAndReviewed", liftedBy: "operator", now: APPLY });
+  const active = async () => (await listOperatorHolds(db)).filter((h) => h.lifted_at === null).map((h) => h.operation_id);
+
+  // Sequential: hold A, lift A, hold B; a late retry of "lift A" must leave B in force.
+  await hold("op-hold-A");
+  await lift(db, "op-hold-A");
+  await hold("op-hold-B");
+  assert.equal((await lift(db, "op-hold-A")).status, "alreadyLifted");
+  assert.deepEqual(await active(), ["op-hold-B"]);
+  assert.equal(published(db, target.spotId), false);
+
+  // Interleaved (the reproduced order): "lift B" reads B as active; before its batch runs, B is lifted and C placed.
+  let tilesBefore = "";
+  const interleaved = Object.assign(Object.create(Object.getPrototypeOf(db)), db, {
+    batch: async (statements: Parameters<typeof db.batch>[0]) => {
+      await lift(db, "op-hold-B");
+      await hold("op-hold-C");
+      tilesBefore = JSON.stringify(v1TileRows(db));
+      return db.batch(statements);
+    },
+  }) as typeof db;
+  await assert.rejects(lift(interleaved, "op-hold-B"), /only update is one reviewed lift/);
+  assert.deepEqual(await active(), ["op-hold-C"], "the newer hold stays in force");
+  assert.equal(published(db, target.spotId), false, "and the spot stays unpublished");
+  assert.equal(JSON.stringify(v1TileRows(db)), tilesBefore, "the refused batch rewrote no tile");
+
+  // The ordinary lift of the current hold still works.
+  assert.equal((await lift(db, "op-hold-C")).status, "lifted");
+  assert.ok(published(db, target.spotId));
+});
+
