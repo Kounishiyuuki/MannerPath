@@ -222,7 +222,12 @@ export async function duplicateCandidates(reportsDb: Db, dataDb: Db, opts: { now
   const limit = Math.min(opts.limit ?? 200, 1000);
   if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("invalid duplicate limit");
   const { results: proposals } = await reportsDb.prepare(
-    `SELECT r.report_id, r.proposed_latitude AS latitude, r.proposed_longitude AS longitude
+    // The pin a review would adopt: the newest operator correction's pin when it sets one (ADR-0023), else the reporter's.
+    `SELECT r.report_id,
+            coalesce((SELECT c.latitude FROM report_corrections c WHERE c.report_id = r.report_id AND c.cleared_at IS NULL
+                      ORDER BY c.corrected_at DESC, c.rowid DESC LIMIT 1), r.proposed_latitude) AS latitude,
+            coalesce((SELECT c.longitude FROM report_corrections c WHERE c.report_id = r.report_id AND c.cleared_at IS NULL
+                      ORDER BY c.corrected_at DESC, c.rowid DESC LIMIT 1), r.proposed_longitude) AS longitude
      FROM reports r JOIN report_moderation m ON m.report_id = r.report_id
      WHERE r.report_type = 'missing' AND r.redacted_at IS NULL AND r.proposed_latitude IS NOT NULL AND r.minimize_after > ?
        AND m.state IN ('pending', 'accepted', 'needsInfo') AND m.reconciliation_state IN ('notQueued', 'queued')

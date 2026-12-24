@@ -151,3 +151,32 @@ test("publish-accepted: one command from acceptance to a named canonical spot; r
   assert.equal(one(s.data, "SELECT count(*) AS n FROM spots WHERE name = '上野駅東口 指定喫煙所'").n, 1, "no double listing");
   assert.equal(kept.length, 1);
 });
+
+test("duplicate candidates follow the corrected pin, so an existing place there is not missed", async () => {
+  const { duplicateCandidates } = await import("../src/pipeline/community-evidence.ts");
+  const s = stores();
+  const now = isoSeconds(RECEIVED);
+  const moved = { latitude: 35.7150, longitude: 139.7800 }; // ~300 m from the reporter's pin
+  s.data.raw.prepare(`INSERT INTO spots(spot_id,name,latitude,longitude,tile_z,tile_x,tile_y,tile_id,spot_type,lifecycle,evidence_quality,evidence_quality_version,resolver_version,created_at,updated_at)
+    VALUES('sp_existing_at_fix','既存',?,?,14,14553,6449,'14/14553/6449','designatedOutdoorArea','active','unknown','t','t',?,?)`).run(moved.latitude, moved.longitude, now, now);
+  const id = await pending(s.reports);
+  const near = async () => (await duplicateCandidates(s.reports, s.data, { reportIds: [id], now: RECEIVED }))[0]?.nearbySpots.map((n) => n.spotId) ?? [];
+  assert.deepEqual(await near(), [], "nothing near the reporter's pin");
+  await applyAdminCorrection(s.reports, await correction(s.reports, id, { latitude: moved.latitude, longitude: moved.longitude }), RECEIVED);
+  assert.deepEqual(await near(), ["sp_existing_at_fix"], "the existing place at the corrected pin is a duplicate candidate");
+});
+
+test("a correction without a name never publishes the reporter's facility name", async () => {
+  const s = stores();
+  await importAllReviewedSources(s.data, isoSeconds(RECEIVED));
+  const id = await pending(s.reports); // the reporter typed hostName "駅の東口 灰皿"
+  await applyAdminCorrection(s.reports, await correction(s.reports, id, { displayName: null }), RECEIVED);
+  await approveEvidencePhoto(s.reports, id, RECEIVED);
+  await applyAdminDecision(s.reports, { reportId: id, state: "accepted", reason: "confirmed", expectedVersion: (await getAdminReport(s.reports, id, RECEIVED)).version,
+    operationId: crypto.randomUUID(), privacyChecked: true, decidedBy: "operator" }, RECEIVED);
+  const { publishAcceptedNewSpots } = await import("../src/pipeline/publish-accepted.ts");
+  const [result] = await publishAcceptedNewSpots(s.reports, s.data, { decidedBy: "operator", now: LATER, newSpotId: sequentialSpotIds("Q") });
+  assert.equal(result.status, "applied");
+  assert.equal(one(s.data, "SELECT name FROM spots WHERE spot_id = ?", (result as any).spotId).name, null);
+  assert.equal(one(s.data, "SELECT count(*) AS n FROM source_records WHERE raw_values_json LIKE '%駅の東口%'").n, 0);
+});

@@ -175,8 +175,10 @@ function correctionPanel(){
   else p.append(el("p","修正はありません（承認すると投稿の内容のまま、名称なしで掲載準備に進みます）。","muted"));
   if(!["pending","needsInfo"].includes(r.state)||r.reconciliation_state!=="notQueued"||session.readOnly)return p;
   const claim=k=>current?current.claims[k]:r[`claim_${k.replace(/[A-Z]/g,m=>"_"+m.toLowerCase())}`];
-  const name=el("input");name.maxLength=60;name.value=current?.displayName??r.claim_host_name??"";name.dataset.write="true";
-  const nameLabel=el("label","掲載名（60文字以内。, \" 改行は不可。空欄なら名称なし）");nameLabel.append(name);
+  // Never prefilled from the reporter's text (ADR-0023): only a name the operator types or already saved is published.
+  const name=el("input");name.id="correction-name";name.maxLength=60;name.value=current?.displayName??"";name.dataset.write="true";
+  const nameLabel=el("label","掲載名（運営者が確認した名称を入力。60文字以内。, \" 改行は不可。空欄なら名称なし）");nameLabel.append(name);
+  p.append(el("p",`申請者の入力（参考・非公開）：${r.claim_host_name||"記載なし"}`,"muted"));
   const lat=el("input");lat.inputMode="decimal";lat.value=String(current?.latitude??r.proposed_latitude??"");lat.dataset.write="true";
   const lon=el("input");lon.inputMode="decimal";lon.value=String(current?.longitude??r.proposed_longitude??"");lon.dataset.write="true";
   const latLabel=el("label","緯度");latLabel.append(lat);const lonLabel=el("label","経度");lonLabel.append(lon);p.append(nameLabel,latLabel,lonLabel);

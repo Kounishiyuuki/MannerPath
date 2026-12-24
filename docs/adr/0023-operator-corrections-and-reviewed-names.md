@@ -22,8 +22,8 @@ Publishing an accepted place also took six manual commands across two databases.
 2. **Corrections only before acceptance.** Allowed while the report is `pending`/`needsInfo`, not queued and not
    minimized (enforced in code and by a 0012 trigger), so an exported artifact can always be reproduced byte for byte.
 3. **The reviewed name is operator content, bounded.** `display_name` is what the operator wrote or confirmed after
-   checking an official source or the site — it may start from the reporter's `hostName`, but the reporter's text is
-   never copied automatically. 1–60 characters, no control characters, no `,` `"`. It is the only text that may be
+   checking an official source or the site. The admin tool shows the reporter's `hostName` only as a private
+   reference and never prefills the name field with it, so saving a pin or category fix publishes no name. 1–60 characters, no control characters, no `,` `"`. It is the only text that may be
    published, carried as the optional `review.displayName` of a new-spot artifact (absent when there is none, so
    existing artifact bytes are unchanged), stored on the imported application (DATA_DB 0034, immutable), and written
    as the v4 community release column `display_name` with provenance rule `community.reviewedName.v1`.
