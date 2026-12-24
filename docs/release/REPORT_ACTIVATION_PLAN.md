@@ -86,6 +86,8 @@ v1.0 (8) は申請機能をビルドで無効化して審査提出済み（`Info
 
 ## 4. #124 と D1〜D12 の判断事項
 
+> 2026-12-24 の運営者方針を反映した最終判断案は [`V1_1_LAUNCH_PREP.md`](V1_1_LAUNCH_PREP.md) §1（D2 は事前許諾制、D6 は旧案 A）。下の表は当初の推奨案の記録。
+
 規約本文（公開予定の内容）：[`docs/legal/REPORT_TERMS_CANDIDATE.md`](../legal/REPORT_TERMS_CANDIDATE.md)
 （今回、第1条と第4条に「施設名」「運営者が定めた名称」を追記）。写真は延期のため、写真規約（`PHOTO_TERMS_CANDIDATE.md`）は
 今回の判断対象外。埋める必要があるのは、版（承認日）・施行日・運営者名と連絡先・規約 URL。
