@@ -394,4 +394,3 @@ test("operator spot hold: a stale lift never releases a newer hold, sequentially
   assert.equal((await lift(db, "op-hold-C")).status, "lifted");
   assert.ok(published(db, target.spotId));
 });
-
