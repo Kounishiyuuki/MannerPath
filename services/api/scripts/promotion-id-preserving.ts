@@ -355,6 +355,11 @@ export async function buildIdPreservingInput(snapshotPath: string, outputPath: s
         refuse(`new community spot ${spot.id} is within ${radius} m of another spot added in this run`);
       }
     }
+    // A lifted spot returns to a map that may have changed while it was held: it must not duplicate anything listed.
+    for (const id of declaredLifted) {
+      const spot = tiles.get(id)!.spot;
+      if ([...tiles.values()].some(e => e.spot.id !== id && distanceM(e.spot, spot) < radius)) refuse(`lifted spot ${id} is within ${radius} m of another listed spot`);
+    }
     const heldNow = (raw.prepare("SELECT spot_id FROM community_publication_archive WHERE hold_operation_id IS NOT NULL ORDER BY spot_id").all() as { spot_id: string }[]).map(r => r.spot_id);
     const report = { preservedPublishedSpots: live.tiles.size - declaredHeld.size, addedSpots, publishedSpots: tiles.size, tiles: (raw.prepare("SELECT count(*) n FROM tile_snapshots").get() as { n: number }).n,
       rebuiltCommunitySpots: replayed.length, heldCommunitySpots: heldNow,

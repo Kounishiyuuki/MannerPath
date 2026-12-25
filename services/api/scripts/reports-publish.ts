@@ -116,6 +116,8 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
   // The command deletes and rewrites files only in a work directory it created: new, empty, or holding its own audit.
   if (existsSync(o.work) && !existsSync(auditPath) && readdirSync(o.work).length > 0) refuse("--work must be a new or empty directory");
   mkdirSync(o.work, { recursive: true });
+  // Resolved after creation, so a symlinked parent that leads into the checkout is caught before anything is written.
+  if (inside(realpathSync(o.work), repo)) refuse("the work directory must be outside the repository");
   const snapshotSha256 = await fileSha(o.snapshot);
   // What was asked: a resumed run must ask the same, or it would silently skip a new hold or a changed count.
   if (o.holdsOnly && (o.mode !== "apply" || ((o.holds?.length ?? 0) + (o.lifts?.length ?? 0)) === 0 || o.expectAdded !== 0)) {
@@ -174,10 +176,10 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
       const rows = o.holdsOnly ? [] : await acceptedNewSpots(o.reports, new SqliteD1(snap), BATCH);
       batch = new Set(rows.map((r) => r.report_id));
       const pending = places(rows);
-      const all = places(await acceptedNewSpots(o.reports, new SqliteD1(snap), 1000));
+      const all = o.holdsOnly ? 0 : places(await acceptedNewSpots(o.reports, new SqliteD1(snap), 1000));
       audit.pending = pending;
-      audit.remaining = all - pending;
-      return { pending, remaining: all - pending };
+      audit.remaining = Math.max(all - pending, 0);
+      return { pending, remaining: audit.remaining };
     } finally { snap.close(); }
   });
   const pending = audit.pending ?? 0;
