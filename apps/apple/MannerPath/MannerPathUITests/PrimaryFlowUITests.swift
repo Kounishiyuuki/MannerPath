@@ -229,34 +229,25 @@ final class N_PrimaryFlowUITests: MannerPathUITestCase {
         XCTAssertTrue(mapEntry.waitForExistence(timeout: 30))
         mapEntry.tap()
         XCTAssertTrue(app.navigationBars["喫煙場所を追加"].waitForExistence(timeout: 10))
-        let choose = app.buttons["report.pin.choose"]
-        scrollTo(choose)
-        choose.tap()
+        // Step 1 is the centre-pin map. The device location is offered as a way to recentre it, never chosen for the user.
         let useCurrent = app.buttons["report.pin.useCurrentLocation"]
-        // With only an older fix the picker first offers to find the location; that tap asks for a fresh fix only.
+        // With only an older fix the map first offers to find the location; that tap asks for a fresh fix only.
         let request = app.buttons["report.pin.requestLocation"]
         if !useCurrent.waitForExistence(timeout: 5), request.exists {
-            XCTAssertFalse(app.buttons["report.pin.confirm"].exists)
             request.tap()
         }
-        XCTAssertTrue(useCurrent.waitForExistence(timeout: 20), "Use current location is not offered")
+        XCTAssertTrue(useCurrent.waitForExistence(timeout: 20), "Moving to the current location is not offered")
         scrollTo(useCurrent)
         XCTAssertGreaterThanOrEqual(useCurrent.frame.height, 44)
-        // Accuracy is stated, and nothing is chosen for the user before the tap.
+        // Accuracy is stated before anything is confirmed.
         XCTAssertTrue(app.staticTexts["report.pin.currentLocationAccuracy"].label.contains("現在地の精度: 約"))
-        let confirm = app.buttons["report.pin.confirm"]
-        XCTAssertFalse(confirm.exists, "A pin was selected before the user chose one")
         useCurrent.tap()
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         screenshot("primary-06-current-location-pin")
-        // The user can still adjust it before confirming.
-        XCTAssertTrue(app.buttons["report.pin.useCenter"].exists)
-        scrollTo(confirm)
+        // The user still confirms the pin explicitly; nothing has been sent by recentring or confirming.
+        let confirm = app.buttons["report.pin.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
-        XCTAssertTrue(app.navigationBars["提案するピンを選ぶ"].waitForNonExistence(timeout: 10))
-        // The confirmed pin is the simulated location (35.7118, 139.7775), quantized; nothing has been sent.
-        let selected = app.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@", "35.71")).firstMatch
-        XCTAssertTrue(selected.waitForExistence(timeout: 5), "The form does not hold the chosen pin")
+        XCTAssertTrue(app.textFields["report.claim.name"].waitForExistence(timeout: 10), "Confirming moves to step 2")
         XCTAssertFalse(app.descendants(matching: .any)["report.pendingReview"].exists, "Nothing may be sent by choosing")
         screenshot("primary-07-current-location-confirmed")
         discardReportDraft()

@@ -94,6 +94,9 @@ official place 1 km away never beats a community-confirmed one 200 m away.
 - **ADR-0007** (report privacy): unchanged retention. Amended: structured claims on `missing` reports (categorical
   claims are place facts and survive redaction; free-text host name / hours note are personal content, minimized
   at 90 days and never published); the reviewer apply day as non-personal review metadata, published by month.
+  Amendment (v1.1 (10), 2026-12-25): a `missing` report must carry a claim with a stated kind (an existing
+  `spotType`, not `unknown`) and a non-blank host name; `unknown` stays valid for canonical spots and correction
+  claims. A retry of a report stored earlier is still answered from its receipt (docs/API.md).
 - **ADR-0008** (nationwide architecture): the community source stays additive; an observation may carry a
   classification and a community tier (`source_observations.claims_json`).
 - **ADR-0011** (derived coordinates): stays **Proposed**. `reviewedDerived` exists in the vocabulary so a future

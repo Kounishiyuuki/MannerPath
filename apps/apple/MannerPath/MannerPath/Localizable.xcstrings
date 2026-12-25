@@ -4731,7 +4731,6 @@
     "Use this location": { "localizations": { "ja": { "stringUnit": { "state": "translated", "value": "この場所にする" } } } },
     "What you saw that allows smoking. A convenience store or café by itself is not a smoking place.": { "localizations": { "ja": { "stringUnit": { "state": "translated", "value": "喫煙できると確認したものを選んでください。コンビニやカフェがあるだけでは喫煙場所になりません。" } } } },
     "You are sending": { "localizations": { "ja": { "stringUnit": { "state": "translated", "value": "送信する内容" } } } },
-    "Your location is approximate (about %lld m). Place the pin on the map yourself.": { "localizations": { "ja": { "stringUnit": { "state": "translated", "value": "現在地はおおよそです（約%lld m）。地図でピンを合わせてください。" } } } },
     "%lld / %lld": { "localizations": { "ja": { "stringUnit": { "state": "translated", "value": "%1$lld / %2$lld" } } } },
     "%lld of %lld characters used": { "localizations": { "ja": { "stringUnit": { "state": "translated", "value": "%2$lld文字中%1$lld文字" } } } },
     "Next": { "localizations": { "ja": { "stringUnit": { "state": "translated", "value": "次へ" } } } },

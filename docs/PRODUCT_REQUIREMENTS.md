@@ -104,11 +104,14 @@ Tobacco support and similar attributes are tri-state: `yes | no | unknown`. Acce
   awaiting legal approval, Issue #124);
 - places backed only by reviewed user reports are labelled as such, never as official listings; a single report reads
   「利用者報告・未確認」 and corroborated reports 「利用者確認済み」, on the list row, map pin and detail page;
-- new-spot reports carry a structured claim (kind of place — required, "not sure" allowed — plus optional access,
-  host, indoor/outdoor, tobacco support, shop name and hours note); names and hours notes are reviewer-only and
-  minimized after 90 days;
+- new-spot reports carry a structured claim: from v1.1 (10) the kind of place (an existing category; "not sure" is not
+  accepted) and a name that identifies the place (a shop/facility name, or an informal description when there is no
+  official name) are both required, in the app and in the API; access, host, indoor/outdoor, tobacco support and hours
+  note stay optional. Existing-spot reports do not get these requirements. Names and hours notes are reviewer-only, never
+  published as entered, and minimized after 90 days;
 - an "Add a smoking place" entry on the Nearby screen (toolbar, and the empty state) that starts the pin-first
-  new-spot report, and shows listed places within 50 m ("Is it one of these?") before adding (ADR-0013);
+  new-spot report in three steps — location (centre-pin map, with listed places within 50 m shown as "Is it one of
+  these?"), details (required name and kind, optional details folded), review/terms/send (ADR-0013);
 - on every place: "It was here" — a one-tap confirmation that sends no free text, date or location — and "Something
   is different" with structured findings (not found, removed, location, type, access, hours, tobacco, prohibited);
 - the detail page states how far the place is confirmed in plain words (officially confirmed / confirmed by N users,

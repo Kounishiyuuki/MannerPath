@@ -572,6 +572,11 @@ extension ReportFormView {
             LabeledContent("Place name", value: draft.claim?.hostName ?? "")
             LabeledContent("Kind", value: SpotKindOption.title(for: draft.claim?.spotType))
             LabeledContent("Location", value: draft.proposedLocation == nil ? String(localized: "Not set") : String(localized: "Pin set"))
+            if let note = draft.note {
+                // Shown as sent: a frozen retry is reviewed here, not edited.
+                LabeledContent("Note", value: note)
+                    .accessibilityIdentifier("report.review.note")
+            }
             if asksForPhotos {
                 LabeledContent("Photos chosen", value: "\(model.photos.photos.count) / 3")
             }
@@ -584,6 +589,12 @@ extension ReportFormView {
         } header: {
             Text("You are sending")
                 .accessibilityIdentifier("report.review.summary")
+        }
+        // A saved submission whose photos were lost to a restart is frozen (no edit buttons), but its photos must be
+        // chosen again before the retry: offer the picker here without unlocking the report itself.
+        if asksForPhotos, model.ambiguousRetryNeedsPhotos {
+            ReportPhotoSection(photos: model.photos, required: false)
+                .disabled(isSubmitting)
         }
         termsAndSubmitSections(draft)
     }
@@ -950,11 +961,13 @@ struct CenterPinMap: View {
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("report.pin.useCurrentLocation")
+                // Accuracy is always stated: the fix only recentres the map; the user still checks and moves the pin.
+                Text("Current location accuracy: about \(Int(accuracy.rounded())) m. Check the pin on the map and move it to the smoking place before confirming.")
+                    .font(.footnote)
+                    .accessibilityIdentifier("report.pin.currentLocationAccuracy")
                 if approximate || accuracy > 100 {
-                    Label("Your location is approximate (about \(Int(accuracy.rounded())) m). Place the pin on the map yourself.",
-                          systemImage: "exclamationmark.triangle")
+                    Label("Your location is approximate. Choose the place on the map instead.", systemImage: "exclamationmark.triangle")
                         .font(.footnote)
-                        .accessibilityIdentifier("report.pin.currentLocationAccuracy")
                 }
             }
         case .locating:

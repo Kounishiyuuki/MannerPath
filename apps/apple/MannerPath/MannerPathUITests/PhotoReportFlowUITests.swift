@@ -79,6 +79,15 @@ final class I_PhotoReportFlowUITests: MannerPathUITestCase {
 
     /// Step 1 → 2 → 3 of the add-a-place flow: use the map centre, give the two required answers, then agree.
     func choosePinAndAgree(addingPhotos photos: Int = 0) {
+        fillRequiredDetails()
+        if photos > 0 { addPhotos(photos) }
+        advanceToReviewAndAgree()
+    }
+
+    var nextStep: XCUIElement { app.buttons["report.step.next"] }
+
+    /// Step 1 → 2: the map centre, then the required name and kind. Stays on step 2 (photos, if offered, live here).
+    func fillRequiredDetails() {
         let usePin = app.buttons["report.pin.confirm"]
         XCTAssertTrue(usePin.waitForExistence(timeout: 10))
         waitUntilSettled(usePin)
@@ -98,7 +107,19 @@ final class I_PhotoReportFlowUITests: MannerPathUITestCase {
         // Back on step 2 with the kind chosen (at AX5 the name row may be scrolled out of the tree).
         XCTAssertTrue(kind.waitForExistence(timeout: 10))
         XCTAssertEqual(kind.value as? String, "灰皿")
-        if photos > 0 { addPhotos(photos) }
+        if app.launchArguments.contains("photoless") {  // capture the optional panel once, in the production-like flow
+            let more = app.buttons["report.claim.more"]
+            scrollTo(more)
+            more.tap()
+            scrollTo(app.textViews.firstMatch)
+            screenshot("add-place-step2-more")
+        }
+    }
+
+    /// Step 2 → 3, then the one consent tap.
+    func advanceToReviewAndAgree() {
+        let next = nextStep
+        scrollTo(next)
         waitUntilSettled(next)
         screenshot("add-place-step2-details")
         XCTAssertTrue(next.isEnabled)
@@ -159,7 +180,8 @@ final class I_PhotoReportFlowUITests: MannerPathUITestCase {
             // Photos precede consent/submit and the growing preview list. A tap during the scroll's deceleration
             // only stops it, so tap once the button is still. Previews below the fold are not in the tree, so the
             // count is checked by the callers' visible outcomes (no fourth add, enabled submit).
-            scrollTo(add, upwards: true)
+            if add.exists && add.isHittable == false { scrollTo(add, upwards: true) } else { scrollTo(add) }
+            revealAboveStepBar(add)
             waitUntilSettled(add)
             add.tap()
         }
@@ -167,9 +189,11 @@ final class I_PhotoReportFlowUITests: MannerPathUITestCase {
 
     func testNativePhotosPickerCancelReturnsToUnchangedForm() {
         openNewPlaceForm("success")
-        choosePinAndAgree()
+        fillRequiredDetails()
         let choose = app.buttons["report.photo.choose"]
-        scrollTo(choose, upwards: true)
+        scrollTo(choose)
+        revealAboveStepBar(choose)
+        waitUntilSettled(choose)
         choose.tap()
         let cancel = app.buttons.matching(NSPredicate(format: "label == 'キャンセル' OR label == 'Cancel'")).firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 20), "The real system photo picker must offer cancellation")
@@ -181,21 +205,17 @@ final class I_PhotoReportFlowUITests: MannerPathUITestCase {
         XCTAssertFalse(app.buttons["report.photo.remove"].exists)
         XCTAssertFalse(textContaining("選択した写真").exists)
         XCTAssertFalse(textContaining("Selected photo").exists)
-        scrollTo(submit)
-        XCTAssertFalse(submit.isEnabled, "Cancelling must not satisfy the required photo selection")
+        // Photos are optional (2026-12-24): cancelling leaves step 2 complete without them.
+        scrollTo(nextStep)
+        XCTAssertTrue(nextStep.isEnabled)
         // Capture only the fixture form after dismissal; do not capture any existing library contents.
         screenshot("fixture-only-native-photo-picker-cancelled-not-for-submission")
     }
 
-    func testNewPlaceRequiresPhotosThenSendsReportAndPhotos() {
+    func testNewPlaceWithOptionalPhotosSendsReportAndPhotos() {
         openNewPlaceForm("success")
-        choosePinAndAgree()
-        let required = text("3. 写真を添付（必須・1〜3枚）")
-        scrollTo(required, upwards: true)
-        scrollTo(textContaining("位置情報は使用しません"))
-        scrollTo(submit)
-        XCTAssertFalse(submit.isEnabled, "a new place cannot be submitted without a photo")
-        screenshot("60-photo-required")
+        fillRequiredDetails()
+        screenshot("60-photo-optional")
         addPhotos(3)
         XCTAssertFalse(app.buttons["report.photo.addTest"].exists, "no fourth photo can be added")
         let remove = app.buttons["report.photo.remove"].firstMatch
@@ -204,6 +224,7 @@ final class I_PhotoReportFlowUITests: MannerPathUITestCase {
         remove.tap()
         XCTAssertEqual(app.buttons.matching(identifier: "report.photo.remove").count, 2)
         addPhotos(1)
+        advanceToReviewAndAgree()
         scrollTo(submit)
         if !submit.isEnabled {
             // Say why before failing: consent, photo count and the whole form, so an intermittent miss has a cause.
@@ -227,8 +248,7 @@ final class I_PhotoReportFlowUITests: MannerPathUITestCase {
 
     func testPhotoFailureShowsReasonAndRetriesOnlyPhotos() {
         openNewPlaceForm("retry")
-        choosePinAndAgree()
-        addPhotos(2)
+        choosePinAndAgree(addingPhotos: 2)
         scrollTo(submit)
         submitOnceAndWaitForReceipt()
         let retry = app.buttons["report.photo.retry"]
@@ -245,8 +265,7 @@ final class I_PhotoReportFlowUITests: MannerPathUITestCase {
 
     func testExpiredReportOffersNoRetry() {
         openNewPlaceForm("expired")
-        choosePinAndAgree()
-        addPhotos(1)
+        choosePinAndAgree(addingPhotos: 1)
         scrollTo(submit)
         submitOnceAndWaitForReceipt()
         XCTAssertTrue(textContaining("写真を追加できる期限が過ぎました").waitForExistence(timeout: 20))
@@ -365,8 +384,7 @@ final class I_PhotoReportFlowUITests: MannerPathUITestCase {
         launchPersistent(scenario, reset: true)
         tapMapEntryWhenSettled()
         assertPresented(app.navigationBars["喫煙場所を追加"], by: app.buttons["mapReportButton"], "newPlaceForm")
-        choosePinAndAgree()
-        addPhotos(1)
+        choosePinAndAgree(addingPhotos: 1)
         scrollTo(submit)
         submitOnceAndWaitForReceipt()
         XCTAssertTrue(textContaining("写真を送信").waitForExistence(timeout: 10), "terminated while the photo is in flight")
@@ -445,8 +463,7 @@ final class I_PhotoReportFlowUITests: MannerPathUITestCase {
         app.buttons["report.followUp.confirmNewReport"].tap()
         XCTAssertTrue(app.navigationBars["喫煙場所を追加"].waitForExistence(timeout: 10))
         XCTAssertFalse(text("前回の報告が残っています").exists)
-        choosePinAndAgree()
-        addPhotos(1)
+        choosePinAndAgree(addingPhotos: 1)
         scrollTo(submit)
         submitOnceAndWaitForReceipt()
         scrollTo(textContaining("rp_UITEST2"))
@@ -505,8 +522,7 @@ final class I_PhotoReportFlowUITests: MannerPathUITestCase {
         launchPersistent("unsaved", reset: true)
         tapMapEntryWhenSettled()
         assertPresented(app.navigationBars["喫煙場所を追加"], by: app.buttons["mapReportButton"], "newPlaceForm")
-        choosePinAndAgree()
-        addPhotos(1)
+        choosePinAndAgree(addingPhotos: 1)
         scrollTo(submit)
         submitOnceAndWaitForReceipt()
         let warning = app.descendants(matching: .any)["report-photo-follow-up-not-saved"].firstMatch

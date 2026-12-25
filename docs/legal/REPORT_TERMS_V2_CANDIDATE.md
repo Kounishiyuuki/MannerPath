@@ -157,6 +157,7 @@ MannerPath の情報は、喫煙が許可されていることや場所が利用
 | --- | --- | --- |
 | `site/privacy/index.html` 55行（日本語） | 「任意の施設名・メモ・確認日」 | 「施設名または場所を特定できる名称（場所の追加では必須）、任意のメモ・確認日」 |
 | `site/privacy/index.html` 127行（英語） | "an optional facility name, note and check date" | "a facility name or a name that identifies the place (required when adding a place), and an optional note and check date" |
+| `site/privacy/index.html` 57行・129行（公開しないもの） | 「メモ・確認日・送信日時・識別値は公開しません」 | 名前が必須になるため「入力された施設名・名称（そのままは公開せず、運営者が確認して定めた名称だけを掲載）」を加える（規約第4条と同じ内容。推奨） |
 | `docs/release/V1_1_LAUNCH_PREP.md` 59行・79行（App Privacy の記載案） | 「任意の施設名」 | 同上。App Privacy の区分（ユーザーコンテンツ・アプリの機能・トラッキングなし）は変わらない |
 | `site/support/index.html` | 施設名の任意・必須に触れていない | 変更なし |
 | 審査メモ（`V1_1_LAUNCH_PREP.md` 135行） | 自由記述の名称は公開しない | 変更なし |

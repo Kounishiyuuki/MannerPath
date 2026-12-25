@@ -4,7 +4,6 @@ import XCTest
 // proves client state transitions only, never App Attest, signed-device readiness or production delivery.
 final class J_ReportSubmissionUXUITests: MannerPathUITestCase {
     private var submit: XCUIElement { app.buttons["report.submit"] }
-    private var pinButton: XCUIElement { app.buttons["report.pin.choose"] }
 
     private func settle(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         let deadline = Date().addingTimeInterval(10)
@@ -29,30 +28,49 @@ final class J_ReportSubmissionUXUITests: MannerPathUITestCase {
         XCTAssertTrue(app.navigationBars["喫煙場所を追加"].waitForExistence(timeout: 10))
     }
 
+    private var usePin: XCUIElement { app.buttons["report.pin.confirm"] }
+    private var nextStep: XCUIElement { app.buttons["report.step.next"] }
+
+    /// Step 1 → 2: the map centre, then the two required answers. Stays on step 2.
     private func choosePin() {
-        scrollTo(app.descendants(matching: .any)["report.newPlace.introduction"], upwards: true)
-        scrollTo(pinButton)
-        settle(pinButton)
-        pinButton.tap()
-        let center = app.buttons["report.pin.useCenter"]
-        XCTAssertTrue(center.waitForExistence(timeout: 10))
-        settle(center)
-        center.tap()
-        let confirm = app.buttons["report.pin.confirm"]
-        scrollTo(confirm)
-        settle(confirm)
+        XCTAssertTrue(usePin.waitForExistence(timeout: 10))
+        settle(usePin)
         if app.launchArguments.contains("UICTContentSizeCategoryAccessibilityXXXL") {
             screenshot("report-ux-19-pin-large-text-fixture")
         }
-        confirm.tap()
-        XCTAssertTrue(app.navigationBars["提案するピンを選ぶ"].waitForNonExistence(timeout: 10))
+        usePin.tap()
+        let name = app.textFields["report.claim.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("駅東口の喫煙所")
+        app.buttons["完了"].firstMatch.tap()
+        let kind = app.buttons["report.claim.type"]
+        scrollTo(kind)
+        settle(kind)
+        kind.tap()
+        app.buttons["灰皿"].firstMatch.tap()
+        XCTAssertTrue(kind.waitForExistence(timeout: 10))
     }
 
+    /// Opens "More details (optional)" on step 2, where the note lives.
+    private func openMoreDetails() {
+        let more = app.buttons["report.claim.more"]
+        scrollTo(more)
+        settle(more)
+        if app.textViews.firstMatch.exists == false { more.tap() }
+    }
+
+    /// The optional photo on step 2, then step 3 and the one consent tap.
     private func addPhotoAndAgree() {
         let photo = app.buttons["report.photo.addTest"]
-        scrollTo(photo)
+        // With "More details" open the photo row is above the viewport; otherwise below it.
+        scrollTo(photo, upwards: app.textViews.firstMatch.exists)
+        revealAboveStepBar(photo)
         settle(photo)
         photo.tap()
+        settle(nextStep)
+        nextStep.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["report.review.summary"].waitForExistence(timeout: 10))
         let agree = app.switches["報告に関する規約に同意する"]
         scrollTo(agree)
         let control = agree.switches.firstMatch.exists ? agree.switches.firstMatch : agree
@@ -69,15 +87,14 @@ final class J_ReportSubmissionUXUITests: MannerPathUITestCase {
         openEntry()
         XCTAssertTrue(app.descendants(matching: .any)["report.newPlace.introduction"].exists)
         screenshot("report-ux-01-introduction-fixture")
-        scrollTo(submit)
-        XCTAssertFalse(submit.exists && submit.isEnabled, "A missing pin is explained before a submission can be attempted")
-        XCTAssertTrue(app.descendants(matching: .any)["report.readiness"].exists)
+        XCTAssertFalse(submit.exists, "Nothing can be sent from step 1")
+        XCTAssertTrue(usePin.exists)
         screenshot("report-ux-02-input-needed-fixture")
         choosePin()
         addPhotoAndAgree()
         scrollTo(submit)
         settle(submit)
-        XCTAssertTrue(submit.isEnabled, "Unknown optional details do not block a new-place proposal")
+        XCTAssertTrue(submit.isEnabled, "Optional details left unstated do not block a new-place proposal")
         screenshot("report-ux-03-review-fixture")
         submit.tap()
         XCTAssertTrue(app.buttons["下書きを破棄"].waitForNonExistence(timeout: 15))
@@ -100,15 +117,8 @@ final class J_ReportSubmissionUXUITests: MannerPathUITestCase {
         app.buttons["閉じる"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["喫煙場所を追加"].waitForNonExistence(timeout: 10))
         openEntry()
-        // Reopening the picker restores the user's candidate; there is no new automatic current-location choice.
-        scrollTo(pinButton, upwards: true)
-        pinButton.tap()
-        let confirm = app.buttons["report.pin.confirm"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
-        scrollTo(confirm)
-        settle(confirm)
-        confirm.tap()
-        XCTAssertTrue(app.navigationBars["提案するピンを選ぶ"].waitForNonExistence(timeout: 10))
+        // Reopening resumes the complete draft on its review step: pin, answers and consent are kept.
+        XCTAssertTrue(app.descendants(matching: .any)["report.review.summary"].waitForExistence(timeout: 10))
         app.buttons["下書きを破棄"].tap()
         let keep = app.buttons["report.discard.cancel"].firstMatch
         XCTAssertTrue(keep.waitForExistence(timeout: 10))
@@ -123,6 +133,7 @@ final class J_ReportSubmissionUXUITests: MannerPathUITestCase {
                                 "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         openEntry()
         choosePin()
+        openMoreDetails()
         let note = app.textViews.firstMatch
         scrollTo(note)
         settle(note)
@@ -135,8 +146,10 @@ final class J_ReportSubmissionUXUITests: MannerPathUITestCase {
         app.buttons["閉じる"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["喫煙場所を追加"].waitForNonExistence(timeout: 10))
         openEntry()
-        scrollTo(app.textViews.firstMatch)
-        XCTAssertTrue((app.textViews.firstMatch.value as? String)?.contains("Entrance sign") == true)
+        // The draft is complete, so it resumes on step 3, which shows the saved note as text.
+        let savedNote = app.descendants(matching: .any)["report.review.note"]
+        scrollTo(savedNote)
+        XCTAssertTrue(savedNote.label.contains("Entrance sign"))
         screenshot("report-ux-07-large-text-draft-fixture")
     }
     func testUnconfirmedDeliveryRetriesSavedReportWithoutStartingAnother() {
@@ -170,17 +183,8 @@ final class J_ReportSubmissionUXUITests: MannerPathUITestCase {
         launch(extraArguments: ["-uiTestPhotoReport", "success"])
         openEntry()
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
-        pinButton.tap()
-        let center = app.buttons["report.pin.useCenter"]
-        XCTAssertTrue(center.waitForExistence(timeout: 10))
-        settle(center)
-        center.tap()
-        let confirm = app.buttons["report.pin.confirm"]
-        scrollTo(confirm)
-        settle(confirm)
+        choosePin()
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
-        confirm.tap()
-        XCTAssertTrue(app.navigationBars["提案するピンを選ぶ"].waitForNonExistence(timeout: 10))
         addPhotoAndAgree()
         scrollTo(submit)
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
@@ -223,9 +227,9 @@ final class J_ReportSubmissionUXUITests: MannerPathUITestCase {
                                 "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         openEntry()
         choosePin()
-        addPhotoAndAgree()
+        openMoreDetails()
         let note = app.textViews.firstMatch
-        scrollTo(note, upwards: true)
+        scrollTo(note)
         revealBelowFormBar(note)
         settle(note)
         note.tap()
@@ -236,6 +240,7 @@ final class J_ReportSubmissionUXUITests: MannerPathUITestCase {
         screenshot("report-ux-20-note-done-fixture")
         done.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        addPhotoAndAgree()
         scrollTo(submit)
         fullyRevealInFrontmostForm(submit)
         settle(submit)
@@ -253,7 +258,7 @@ final class J_ReportSubmissionUXUITests: MannerPathUITestCase {
         XCTAssertGreaterThan(app.collectionViews.count, 0)
         let form = app.collectionViews.element(boundBy: app.collectionViews.count - 1)
         XCTAssertTrue(form.buttons["report.retrySaved"].exists)
-        let savedNote = app.textViews.firstMatch
+        let savedNote = app.descendants(matching: .any)["report.review.note"]
         var reviewDrags = 0
         while (!savedNote.exists || savedNote.frame.intersection(form.frame).height < 44) && reviewDrags < 10 {
             form.swipeDown()
@@ -261,7 +266,7 @@ final class J_ReportSubmissionUXUITests: MannerPathUITestCase {
         }
         XCTAssertTrue(savedNote.exists)
         XCTAssertGreaterThanOrEqual(savedNote.frame.intersection(form.frame).height, 44)
-        XCTAssertTrue((savedNote.value as? String)?.contains("Saved before retry") == true)
+        XCTAssertTrue(savedNote.label.contains("Saved before retry"))
         scrollTo(retry)
         fullyRevealInFrontmostForm(retry)
         settle(retry)
@@ -298,7 +303,7 @@ final class J_ReportSubmissionUXUITests: MannerPathUITestCase {
         entry.tap()
         XCTAssertTrue(app.navigationBars["Add a place"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["report.newPlace.introduction"].exists)
-        XCTAssertFalse(pinButton.label.isEmpty)
+        XCTAssertFalse(usePin.label.isEmpty)
         screenshot("report-ux-12-english-introduction-fixture")
     }
 
