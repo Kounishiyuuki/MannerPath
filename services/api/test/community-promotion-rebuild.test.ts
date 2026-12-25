@@ -374,6 +374,14 @@ test("reports:publish: dry run, then apply with the dry-run count, resume after 
   assert.equal(resumed.steps.bundle!.wholeBundleSha256, audit.steps.bundle!.wholeBundleSha256);
   assert.ok(resumed.steps.plan);
 
+  // A hold through the command, on a snapshot that lists the new place: gone from the rehearsal, others unchanged.
+  const listedGreen = join(dir, "pub-green-listed.sqlite");
+  { const g = new DatabaseSync(join(work, "green-rehearsal.sqlite"), { readOnly: true }); g.exec(`VACUUM INTO '${listedGreen}'`); g.close(); }
+  const held = await runReportsPublish({ reports, snapshot: listedGreen, work: join(dir, "pub-hold"), decidedBy: "operator", mode: "apply", expectAdded: 0, now,
+    log: quiet, holds: [{ spotId, reason: "personalInformation", operationId: "hold-pub-0001" }] });
+  assert.equal(held.steps.check!.newlyHeld, 1);
+  assert.equal((await entries(join(dir, "pub-hold", "green-rehearsal.sqlite"))).has(spotId), false);
+
   // A rebuilt input that changed after it was recorded is refused before use.
   const input = new DatabaseSync(join(work, "input.sqlite"));
   input.exec("CREATE TABLE tamper (x)");

@@ -32,6 +32,7 @@ import { fileURLToPath } from "node:url";
 import { type Db, sha256Hex } from "../src/db.ts";
 import { COMMUNITY_SOURCE_ID } from "../src/pipeline/community-adapter.ts";
 import { acceptedNewSpots, publishAcceptedNewSpots } from "../src/pipeline/publish-accepted.ts";
+import { type OperatorHoldReason, type OperatorLiftBasis, holdCommunitySpot, liftCommunitySpotHold } from "../src/pipeline/operator-hold.ts";
 import { readPublishedTiles } from "../src/tiles/parts.ts";
 import { applyMigration, migrationFiles, SqliteD1 } from "../test/support/sqlite-d1.ts";
 import { buildIdPreservingInput } from "./promotion-id-preserving.ts";
@@ -64,6 +65,9 @@ export interface PublishOptions {
   decidedBy: string;
   mode: "dry-run" | "apply";
   expectAdded?: number;
+  /** Operator holds (report terms §8) and reviewed lifts of published community spots, run on the rebuilt database. */
+  holds?: { spotId: string; reason: OperatorHoldReason; operationId: string }[];
+  lifts?: { spotId: string; operationId: string; basis: OperatorLiftBasis }[];
   now: Date;
   /** Asked once, right before the first write to REPORTS_DB (remote runs). Resolves false to stop. */
   confirm?: (pending: number) => Promise<boolean>;
@@ -95,6 +99,7 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
   for (const [what, path] of [["snapshot", o.snapshot], ["work directory", o.work]] as const) {
     if (inside(existsSync(path) ? realpathSync(path) : resolve(path), repo)) refuse(`the ${what} must be outside the repository`);
   }
+  if (o.mode === "dry-run" && ((o.holds?.length ?? 0) + (o.lifts?.length ?? 0)) > 0) refuse("--hold and --lift run only with --apply");
   if (o.mode === "apply" && (o.expectAdded === undefined || !Number.isSafeInteger(o.expectAdded) || o.expectAdded < 0)) {
     refuse("--apply needs --expect-added <the count from the dry run>");
   }
@@ -162,11 +167,20 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
         if (refused.length) refuse(`${refused.length} place(s) were refused (${refused.map((r) => r.status === "refused" ? `${r.step}: ${r.reason}` : "").join("; ")})`);
         const added = out.flatMap((r) => (r.status === "applied" && r.spotId ? [r.spotId] : []));
         if (added.length !== o.expectAdded) refuse(`expected ${o.expectAdded} new place(s), got ${added.length}`);
-        return { added, held: [], lifted: [] };
+        for (const h of o.holds ?? []) {
+          const r = await holdCommunitySpot(db, { ...h, heldBy: o.decidedBy, now: o.now });
+          if (r.status !== "held") refuse(`hold ${h.operationId} on ${h.spotId} was ${r.status}`);
+        }
+        for (const l of o.lifts ?? []) {
+          const r = await liftCommunitySpotHold(db, { ...l, liftedBy: o.decidedBy, now: o.now });
+          if (r.status !== "lifted") refuse(`lift ${l.operationId} on ${l.spotId} was ${r.status}`);
+        }
+        return { added, held: (o.holds ?? []).map((h) => h.spotId), lifted: (o.lifts ?? []).map((l) => l.spotId) };
       },
     });
     return { outputSha256: report.outputSha256, publishedSpots: report.publishedSpots, rebuiltCommunitySpots: report.rebuiltCommunitySpots,
-      heldCommunitySpots: report.heldCommunitySpots.length, addedSpotIds: report.community?.added ?? [] };
+      heldCommunitySpots: report.heldCommunitySpots.length, addedSpotIds: report.community?.added ?? [],
+      heldSpotIds: report.community?.held ?? [], liftedSpotIds: report.community?.lifted ?? [] };
   });
 
   await run("bundle", async () => {
@@ -192,14 +206,18 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
     try {
       held = new Set((snap.prepare("SELECT spot_id FROM community_publication_archive WHERE hold_operation_id IS NOT NULL").all() as { spot_id: string }[]).map((r) => r.spot_id));
     } finally { snap.close(); }
-    for (const [id, entry] of live) if (rehearsal.get(id) !== entry) refuse(`live spot ${id} is not listed unchanged in the rehearsal`);
+    const newlyHeld = (audit.steps.rebuild?.heldSpotIds ?? []) as string[], lifted = (audit.steps.rebuild?.liftedSpotIds ?? []) as string[];
+    for (const id of newlyHeld) held.add(id);
+    for (const id of lifted) { held.delete(id); if (!rehearsal.has(id)) refuse(`lifted spot ${id} is not listed`); }
+    for (const [id, entry] of live) if (!newlyHeld.includes(id) && rehearsal.get(id) !== entry) refuse(`live spot ${id} is not listed unchanged in the rehearsal`);
     for (const id of added) {
       const entry = rehearsal.get(id);
       if (!entry || !JSON.parse(entry).spot.sourceIds.includes(COMMUNITY_SOURCE_ID)) refuse(`new place ${id} is not listed as a community spot`);
     }
     for (const id of held) if (rehearsal.has(id)) refuse(`held spot ${id} is listed`);
-    if (rehearsal.size !== live.size + added.length) refuse(`the rehearsal lists ${rehearsal.size} spots, expected ${live.size + added.length}`);
-    return { liveSpots: live.size, listedSpots: rehearsal.size, newPlaces: added.length, heldSpots: held.size };
+    const expected = live.size + added.length - newlyHeld.length + lifted.length;
+    if (rehearsal.size !== expected) refuse(`the rehearsal lists ${rehearsal.size} spots, expected ${expected}`);
+    return { liveSpots: live.size, listedSpots: rehearsal.size, newPlaces: added.length, newlyHeld: newlyHeld.length, lifted: lifted.length, heldSpots: held.size };
   });
 
   await run("plan", async () => {
@@ -218,11 +236,17 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const own = new Map<string, string | true>();
+  const holds: string[][] = [], lifts: string[][] = [];
   const targetArgs: string[] = [];
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--dry-run" || a === "--apply") own.set(a.slice(2), true);
+    else if (a === "--hold" || a === "--lift") {
+      const v = argv[++i];
+      if (!v || v.split(":").length !== 3) throw new Error(`${a} needs ${a === "--hold" ? "<spotId>:<reason>:<operationId>" : "<spotId>:<operationId of the hold>:<basis>"}`);
+      (a === "--hold" ? holds : lifts).push(v.split(":"));
+    }
     else if (["--snapshot", "--work", "--decided-by", "--expect-added"].includes(a)) {
       const v = argv[++i];
       if (!v || v.startsWith("--")) throw new Error(`${a} needs a value`);
@@ -254,6 +278,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       reports: (remote?.proxy.env ?? local!.env).REPORTS_DB, snapshot: String(own.get("snapshot")), work: String(own.get("work")),
       decidedBy: String(own.get("decided-by")), mode: own.has("apply") ? "apply" : "dry-run",
       expectAdded: own.has("expect-added") ? Number(own.get("expect-added")) : undefined, now: new Date(), confirm: ask,
+      holds: holds.map(([spotId, reason, operationId]) => ({ spotId, reason: reason as OperatorHoldReason, operationId })),
+      lifts: lifts.map(([spotId, operationId, basis]) => ({ spotId, operationId, basis: basis as OperatorLiftBasis })),
     });
     console.log(JSON.stringify(audit, null, 2));
   } catch (e) {

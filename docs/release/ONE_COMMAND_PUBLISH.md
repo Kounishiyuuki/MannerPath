@@ -29,6 +29,14 @@ plan (prepare-import, verify-import-plan).
 It ends by printing the bundle and plan digests. **The GREEN import and switch are not part of the command.** They
 stay the separate maintainer step in `ID_PRESERVING_PROMOTION_RUNBOOK.md`, using those digests.
 
+## Hold or lift a published place (report terms §8)
+
+Add `--hold <spotId>:<inaccurate|rightsInfringement|personalInformation|other>:<operationId>` or
+`--lift <spotId>:<operationId of the hold>:<correctedAndReviewed|heldInError>` to an `--apply` run. Use
+`--expect-added 0` when there is nothing new. The hold runs on the rebuilt database, and the check step confirms the
+spot is gone and every other entry is unchanged. The spot leaves the map only at the GREEN import, so for urgent
+personal information, schedule the import right away.
+
 ## Failure and re-run
 
 - `<work>/audit.json` records each finished step with its digests: counts and public spot IDs only, never report IDs
@@ -39,10 +47,7 @@ stay the separate maintainer step in `ID_PRESERVING_PROMOTION_RUNBOOK.md`, using
   if the snapshot changed. A stopped `--apply` may already have created and exported reviews in REPORTS_DB. That is
   safe: the next run reuses them, and nothing is published until the GREEN import.
 
-## Not covered (follow-up)
+## Not covered
 
-- **Holding or lifting a production community spot has no command yet.** In the ID-preserving flow a hold has to
-  happen on the rebuilt database, through the rebuild's community step, and today only tests drive that step. Until a
-  `--hold` / `--lift` option exists, a production hold is not possible through this path.
 - Effects, absences and evidence upgrades on community spots are not replayed. No snapshot has them yet. If one does,
   the changed entry no longer matches, and the rebuild is expected to refuse; this is not tested.
