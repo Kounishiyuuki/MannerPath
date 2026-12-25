@@ -917,7 +917,8 @@ struct CenterPinMap: View {
     var body: some View {
         VStack(spacing: 0) {
             Map(position: $position)
-                .onMapCameraChange { context in
+                // Continuous: a tap while the map is still coasting must confirm the point under the visible pin.
+                .onMapCameraChange(frequency: .continuous) { context in
                     center = ReportCoordinate(latitude: context.region.center.latitude,
                                               longitude: context.region.center.longitude)
                     span = context.region.span.latitudeDelta

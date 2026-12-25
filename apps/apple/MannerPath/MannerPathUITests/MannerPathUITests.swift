@@ -1016,7 +1016,7 @@ final class G_VisualAuditUITests: MannerPathUITestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         name.tap()
         name.typeText("駅東口の喫煙所")
-        app.buttons["完了"].firstMatch.tap()
+        app.buttons["report.note.done"].tap()
         app.buttons["report.claim.type"].tap()
         app.buttons["灰皿"].firstMatch.tap()
         let next = app.buttons["report.step.next"]

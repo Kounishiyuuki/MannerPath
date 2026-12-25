@@ -43,7 +43,7 @@ final class J_ReportSubmissionUXUITests: MannerPathUITestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         name.tap()
         name.typeText("駅東口の喫煙所")
-        app.buttons["完了"].firstMatch.tap()
+        app.buttons["report.note.done"].tap()
         let kind = app.buttons["report.claim.type"]
         scrollTo(kind)
         settle(kind)

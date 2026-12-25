@@ -99,7 +99,7 @@ final class I_PhotoReportFlowUITests: MannerPathUITestCase {
         XCTAssertFalse(next.isEnabled, "name and kind are required before step 3")
         name.tap()
         name.typeText("駅東口の喫煙所")
-        app.buttons["完了"].firstMatch.tap()
+        app.buttons["report.note.done"].tap()
         let kind = app.buttons["report.claim.type"]
         scrollTo(kind)
         kind.tap()
