@@ -50,5 +50,10 @@ personal information, schedule the import right away.
 
 ## Not covered
 
+- An accepted place within 25 m of a listed spot, or of another place in the batch, is left out before anything is
+  written, and counted as `skippedDuplicates`. The operator decides it (reject, or merge as a confirmation).
+- The dry-run count does not run the proposal checks. An accepted report the proposal refuses (for example an unknown
+  spot type) is counted, and `--apply` then stops at the count check, with that report already queued. Fix it in the
+  admin tool and run again with a new `--work`.
 - Effects, absences and evidence upgrades on community spots are not replayed. No snapshot has them yet. If one does,
   the changed entry no longer matches, and the rebuild is expected to refuse; this is not tested.

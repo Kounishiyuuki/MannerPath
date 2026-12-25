@@ -411,3 +411,17 @@ test("reports:publish: dry run, then apply with the dry-run count, resume after 
   input.close();
   await assert.rejects(runReportsPublish({ reports, snapshot, work, decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: quiet }), /changed or disappeared/);
 });
+
+test("reports:publish leaves a duplicate place out before writing anything, and publishes the rest", async () => {
+  const { runReportsPublish } = await import("../scripts/reports-publish.ts");
+  const reports = reportsD1();
+  await acceptedReport(reports, PIN, REVIEWED, REVIEWED_NAME);
+  await acceptedReport(reports, PIN, { latitude: REVIEWED.latitude + 0.00005, longitude: REVIEWED.longitude }, "仙台駅東口 喫煙所");
+  const snapshot = await liveSnapshot();
+  const now = new Date("2026-11-12T00:00:00Z");
+  const dry = await runReportsPublish({ reports, snapshot, work: join(dir, "dup-dry"), decidedBy: "operator", store: "local", mode: "dry-run", now, log: () => {} });
+  assert.deepEqual([dry.pending, dry.skippedDuplicates], [1, 1]);
+  const applied = await runReportsPublish({ reports, snapshot, work: join(dir, "dup-apply"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: () => {} });
+  assert.equal(applied.steps.check!.newPlaces, 1);
+  assert.equal((reports.raw.prepare("SELECT count(*) AS n FROM report_reviews").get() as { n: number }).n, 1, "the left-out place was not exported");
+});

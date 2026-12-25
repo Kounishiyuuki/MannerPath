@@ -35,7 +35,9 @@ import { acceptedNewSpots, publishAcceptedNewSpots } from "../src/pipeline/publi
 import { type OperatorHoldReason, type OperatorLiftBasis, holdCommunitySpot, liftCommunitySpotHold } from "../src/pipeline/operator-hold.ts";
 import { readPublishedTiles } from "../src/tiles/parts.ts";
 import { applyMigration, migrationFiles, SqliteD1 } from "../test/support/sqlite-d1.ts";
-import { buildIdPreservingInput } from "./promotion-id-preserving.ts";
+import { DUPLICATE_RADIUS_M, buildIdPreservingInput } from "./promotion-id-preserving.ts";
+import { effectiveCorrection } from "../src/reports/corrections.ts";
+import { distanceMetres } from "../src/pipeline/cross-source.ts";
 import { applyPromotionV4 } from "./promotion-v4-apply.ts";
 import { exportPromotionV4 } from "./promotion-v4-export.ts";
 import { prepareV4ImportPlan, verifyV4ImportPlan } from "./promotion-v4-import-plan.ts";
@@ -59,6 +61,8 @@ export interface PublishAudit {
   pending?: number;
   /** Accepted places beyond this run's batch; the next snapshot after the import picks them up. */
   remaining?: number;
+  /** Accepted places left out because they would duplicate a listed spot or another place of the batch. */
+  skippedDuplicates?: number;
   steps: Partial<Record<Step, { at: string; [k: string]: unknown }>>;
   failed?: { step: Step; at: string; error: string };
 }
@@ -173,8 +177,29 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
       // A place is a review: reports already under one review (communityVerified) count once; unreviewed ones each.
       // The batch is the first BATCH reports, exactly the ones publish-accepted takes with the same limit.
       const places = (rows: { review_id: string | null; report_id: string }[]) => new Set(rows.map((r) => r.review_id ?? `report:${r.report_id}`)).size;
-      const rows = o.holdsOnly ? [] : await acceptedNewSpots(o.reports, new SqliteD1(snap), BATCH);
+      const candidates = o.holdsOnly ? [] : await acceptedNewSpots(o.reports, new SqliteD1(snap), BATCH);
+      // A place within 25 m of a listed spot or of an earlier place in the batch is left out before any write: once
+      // exported, a report cannot go back, and a duplicate would stop every later run. It waits for the operator.
+      const listed = [...(await publishedEntries(o.snapshot)).values()].map((e) => JSON.parse(e).spot as { latitude: number; longitude: number });
+      const taken: { latitude: number; longitude: number }[] = [];
+      const seen = new Set<string>();
+      const rows: typeof candidates = [];
+      let duplicates = 0;
+      for (const r of candidates) {
+        const place = r.review_id ?? `report:${r.report_id}`;
+        if (seen.has(place)) { if (rows.some((x) => (x.review_id ?? `report:${x.report_id}`) === place)) rows.push(r); continue; }
+        seen.add(place);
+        const corrected = await effectiveCorrection(o.reports, r.report_id);
+        const proposed = await o.reports.prepare("SELECT proposed_latitude AS latitude, proposed_longitude AS longitude FROM reports WHERE report_id = ?")
+          .bind(r.report_id).first<{ latitude: number | null; longitude: number | null }>();
+        const pin = corrected?.latitude != null ? { latitude: corrected.latitude, longitude: corrected.longitude! } : proposed?.latitude != null ? { latitude: proposed.latitude, longitude: proposed.longitude! } : null;
+        if (pin && [...listed, ...taken].some((p) => distanceMetres(p, pin) < DUPLICATE_RADIUS_M)) { duplicates++; continue; }
+        if (pin) taken.push(pin);
+        rows.push(r);
+      }
       batch = new Set(rows.map((r) => r.report_id));
+      audit.skippedDuplicates = duplicates;
+      if (duplicates) log(`${duplicates} accepted place(s) are within ${DUPLICATE_RADIUS_M} m of a listed spot or of another place in this batch; left out for the operator to decide.`);
       const pending = places(rows);
       const all = o.holdsOnly ? 0 : places(await acceptedNewSpots(o.reports, new SqliteD1(snap), 1000));
       audit.pending = pending;
