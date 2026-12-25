@@ -26,6 +26,7 @@
     "local:reports:privacy-inventory": "node --experimental-strip-types --no-warnings scripts/report-privacy-inventory.ts",
     "local:reports:erasure-impact": "node --experimental-strip-types --no-warnings scripts/report-erasure-impact.ts",
     "reports:moderate": "node --experimental-strip-types --no-warnings scripts/report-queue.ts",
+    "reports:publish": "node --experimental-strip-types --experimental-sqlite --no-warnings scripts/reports-publish.ts",
     "reports:admin": "node --experimental-strip-types --experimental-sqlite --no-warnings scripts/report-admin.ts",
     "reports:bulk-reject": "node --experimental-strip-types --no-warnings scripts/bulk-report-reject.ts",
     "photo-staging:preflight": "node --experimental-strip-types --no-warnings scripts/photo-staging-preflight.ts",

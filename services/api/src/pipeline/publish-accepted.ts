@@ -35,7 +35,7 @@ export interface PublishOptions {
  * published reports never crowd out new ones. An `applied` report store row whose canonical step did not complete
  * (a run stopped after export) is still listed and resumes.
  */
-async function acceptedNewSpots(reports: Db, data: Db, limit: number) {
+export async function acceptedNewSpots(reports: Db, data: Db, limit: number) {
   const { results } = await reports.prepare(
     `SELECT r.report_id, m.reconciliation_state,
             (SELECT v.review_id FROM report_review_evidence e JOIN report_reviews v ON v.review_id = e.review_id
