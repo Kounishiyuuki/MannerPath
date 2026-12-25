@@ -341,23 +341,23 @@ test("reports:publish: dry run, then apply with the dry-run count, resume after 
   const quiet = () => {};
   const reviewsBefore = () => (reports.raw.prepare("SELECT count(*) AS n FROM report_reviews").get() as { n: number }).n;
 
-  const dry = await runReportsPublish({ reports, snapshot, work: join(dir, "pub-dry"), decidedBy: "operator", mode: "dry-run", now, log: quiet });
+  const dry = await runReportsPublish({ reports, snapshot, work: join(dir, "pub-dry"), decidedBy: "operator", store: "local", mode: "dry-run", now, log: quiet });
   assert.equal(dry.pending, 1);
   assert.deepEqual(Object.keys(dry.steps), ["preflight", "pending", "rebuild", "bundle", "check", "plan"]);
   assert.equal(reviewsBefore(), 0, "a dry run writes nothing to REPORTS_DB");
 
-  await assert.rejects(runReportsPublish({ reports, snapshot, work: join(dir, "pub-wrong"), decidedBy: "operator", mode: "apply", expectAdded: 2, now, log: quiet }),
+  await assert.rejects(runReportsPublish({ reports, snapshot, work: join(dir, "pub-wrong"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 2, now, log: quiet }),
     /1 accepted place\(s\) are pending now, but --expect-added is 2/);
   assert.equal(reviewsBefore(), 0);
-  await assert.rejects(runReportsPublish({ reports, snapshot, work: join(dir, "pub-no"), decidedBy: "operator", mode: "apply", expectAdded: 1, now, log: quiet,
+  await assert.rejects(runReportsPublish({ reports, snapshot, work: join(dir, "pub-no"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: quiet,
     confirm: async () => false }), /not confirmed/);
   assert.equal(reviewsBefore(), 0, "an unconfirmed run writes nothing");
-  await assert.rejects(runReportsPublish({ reports, snapshot, work: new URL("../tmp-publish", import.meta.url).pathname, decidedBy: "operator", mode: "apply", expectAdded: 1, now, log: quiet }),
+  await assert.rejects(runReportsPublish({ reports, snapshot, work: new URL("../tmp-publish", import.meta.url).pathname, decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: quiet }),
     /outside the repository/);
 
   // A run that stops after the rebuild (here: the bundle step fails on a missing directory) resumes and finishes.
   const work = join(dir, "pub-apply");
-  const audit = await runReportsPublish({ reports, snapshot, work, decidedBy: "operator", mode: "apply", expectAdded: 1, now, log: quiet });
+  const audit = await runReportsPublish({ reports, snapshot, work, decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: quiet });
   const [spotId] = audit.steps.rebuild!.addedSpotIds as string[];
   assert.equal(audit.steps.check!.newPlaces, 1);
   assert.equal(JSON.parse((await entries(join(work, "green-rehearsal.sqlite"))).get(spotId)!).spot.name, REVIEWED_NAME);
@@ -369,7 +369,7 @@ test("reports:publish: dry run, then apply with the dry-run count, resume after 
   const saved = JSON.parse(text);
   delete saved.steps.plan; delete saved.steps.check;
   writeFileSync(join(work, "audit.json"), JSON.stringify(saved));
-  const resumed = await runReportsPublish({ reports, snapshot, work, decidedBy: "operator", mode: "apply", expectAdded: 1, now, log: quiet });
+  const resumed = await runReportsPublish({ reports, snapshot, work, decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: quiet });
   assert.deepEqual(resumed.steps.rebuild!.addedSpotIds, [spotId], "the rebuild is never repeated: the same new ID");
   assert.equal(resumed.steps.bundle!.wholeBundleSha256, audit.steps.bundle!.wholeBundleSha256);
   assert.ok(resumed.steps.plan);
@@ -377,30 +377,32 @@ test("reports:publish: dry run, then apply with the dry-run count, resume after 
   // A hold through the command, on a snapshot that lists the new place: gone from the rehearsal, others unchanged.
   const listedGreen = join(dir, "pub-green-listed.sqlite");
   { const g = new DatabaseSync(join(work, "green-rehearsal.sqlite"), { readOnly: true }); g.exec(`VACUUM INTO '${listedGreen}'`); g.close(); }
-  const held = await runReportsPublish({ reports, snapshot: listedGreen, work: join(dir, "pub-hold"), decidedBy: "operator", mode: "apply", expectAdded: 0, now,
+  const held = await runReportsPublish({ reports, snapshot: listedGreen, work: join(dir, "pub-hold"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 0, now,
     log: quiet, holds: [{ spotId, reason: "personalInformation", operationId: "hold-pub-0001" }] });
   assert.equal(held.steps.check!.newlyHeld, 1);
   assert.equal((await entries(join(dir, "pub-hold", "green-rehearsal.sqlite"))).has(spotId), false);
 
+  // The same work directory against another report store is refused.
+  await assert.rejects(runReportsPublish({ reports, snapshot, work, decidedBy: "operator", store: "production:x", mode: "apply", expectAdded: 1, now, log: quiet }), /other options/);
   // A resumed run asking for something else (here a hold) is refused rather than skipping the request.
-  await assert.rejects(runReportsPublish({ reports, snapshot, work, decidedBy: "operator", mode: "apply", expectAdded: 1, now, log: quiet,
+  await assert.rejects(runReportsPublish({ reports, snapshot, work, decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: quiet,
     holds: [{ spotId, reason: "other", operationId: "hold-pub-late" }] }), /other options/);
   // A plan altered after it was recorded is refused, not reported ready.
   const planFile = readdirSync(join(work, "plan")).find((f) => f.endsWith(".json"))!;
   const original = readFileSync(join(work, "plan", planFile));
   writeFileSync(join(work, "plan", planFile), original.toString().replace(/"/, '"x'));
-  await assert.rejects(runReportsPublish({ reports, snapshot, work, decidedBy: "operator", mode: "apply", expectAdded: 1, now, log: quiet }));
+  await assert.rejects(runReportsPublish({ reports, snapshot, work, decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: quiet }));
   writeFileSync(join(work, "plan", planFile), original);
   // A directory the command did not create is never used (nothing in it is deleted).
   const foreign = join(dir, "pub-foreign");
   mkdirSync(join(foreign, "bundle"), { recursive: true });
   writeFileSync(join(foreign, "bundle", "keep.txt"), "mine");
-  await assert.rejects(runReportsPublish({ reports, snapshot, work: foreign, decidedBy: "operator", mode: "dry-run", now, log: quiet }), /new or empty/);
+  await assert.rejects(runReportsPublish({ reports, snapshot, work: foreign, decidedBy: "operator", store: "local", mode: "dry-run", now, log: quiet }), /new or empty/);
   assert.equal(readFileSync(join(foreign, "bundle", "keep.txt"), "utf8"), "mine");
 
   // A rebuilt input that changed after it was recorded is refused before use.
   const input = new DatabaseSync(join(work, "input.sqlite"));
   input.exec("CREATE TABLE tamper (x)");
   input.close();
-  await assert.rejects(runReportsPublish({ reports, snapshot, work, decidedBy: "operator", mode: "apply", expectAdded: 1, now, log: quiet }), /changed or disappeared/);
+  await assert.rejects(runReportsPublish({ reports, snapshot, work, decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: quiet }), /changed or disappeared/);
 });

@@ -45,7 +45,7 @@ import { assertReportStore } from "./remote-report-store.ts";
 export class PublishRefused extends Error {}
 const refuse = (m: string): never => { throw new PublishRefused(`reports:publish refused: ${m}`); };
 
-/** One run publishes at most this many places, the same bound for the preview and the apply. */
+/** One run takes at most this many accepted reports, the same bound for the preview and the apply. */
 const BATCH = 50;
 const STEPS = ["preflight", "pending", "rebuild", "bundle", "check", "plan"] as const;
 type Step = typeof STEPS[number];
@@ -55,7 +55,7 @@ export interface PublishAudit {
   version: "reports-publish.v1";
   mode: "dry-run" | "apply";
   snapshotSha256: string;
-  request: { decidedBy: string; expectAdded: number | null; holds: unknown[]; lifts: unknown[] };
+  request: { store: string; decidedBy: string; expectAdded: number | null; holds: unknown[]; lifts: unknown[] };
   pending?: number;
   /** Accepted places beyond this run's batch; the next snapshot after the import picks them up. */
   remaining?: number;
@@ -68,6 +68,8 @@ export interface PublishOptions {
   snapshot: string;
   work: string;
   decidedBy: string;
+  /** Which report store this is ("local", or "<env>:<database id>"); a work directory is bound to one. */
+  store: string;
   mode: "dry-run" | "apply";
   expectAdded?: number;
   /** Operator holds (report terms §8) and reviewed lifts of published community spots, run on the rebuilt database. */
@@ -114,7 +116,7 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
   mkdirSync(o.work, { recursive: true });
   const snapshotSha256 = await fileSha(o.snapshot);
   // What was asked: a resumed run must ask the same, or it would silently skip a new hold or a changed count.
-  const request = { decidedBy: o.decidedBy, expectAdded: o.expectAdded ?? null, holds: o.holds ?? [], lifts: o.lifts ?? [] };
+  const request = { store: o.store, decidedBy: o.decidedBy, expectAdded: o.expectAdded ?? null, holds: o.holds ?? [], lifts: o.lifts ?? [] };
   let audit: PublishAudit = { version: "reports-publish.v1", mode: o.mode, snapshotSha256, request, steps: {} };
   if (existsSync(auditPath)) {
     const previous = JSON.parse(readFileSync(auditPath, "utf8")) as PublishAudit;
@@ -154,11 +156,16 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
     return { snapshotSha256 };
   });
 
+  // Until the rebuild has finished, the queue is read again on every run, so a confirmation never covers a stale count.
+  if (!audit.steps.rebuild) delete audit.steps.pending;
   await run("pending", async () => {
     const snap = new DatabaseSync(o.snapshot, { readOnly: true });
     try {
-      const all = (await acceptedNewSpots(o.reports, new SqliteD1(snap), 1000)).length;
-      const pending = Math.min(all, BATCH);
+      // A place is a review: reports already under one review (communityVerified) count once; unreviewed ones each.
+      // The batch is the first BATCH reports, exactly the ones publish-accepted takes with the same limit.
+      const places = (rows: { review_id: string | null; report_id: string }[]) => new Set(rows.map((r) => r.review_id ?? `report:${r.report_id}`)).size;
+      const pending = places(await acceptedNewSpots(o.reports, new SqliteD1(snap), BATCH));
+      const all = places(await acceptedNewSpots(o.reports, new SqliteD1(snap), 1000));
       audit.pending = pending;
       audit.remaining = all - pending;
       return { pending, remaining: all - pending };
@@ -294,7 +301,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   try {
     const audit = await runReportsPublish({
       reports: (remote?.proxy.env ?? local!.env).REPORTS_DB, snapshot: String(own.get("snapshot")), work: String(own.get("work")),
-      decidedBy: String(own.get("decided-by")), mode: own.has("apply") ? "apply" : "dry-run",
+      decidedBy: String(own.get("decided-by")),
+      store: parsed.target.kind === "remote" ? `${parsed.target.environment}:${parsed.target.databaseId}` : "local", mode: own.has("apply") ? "apply" : "dry-run",
       expectAdded: own.has("expect-added") ? Number(own.get("expect-added")) : undefined, now: new Date(), confirm: ask,
       holds: holds.map(([spotId, reason, operationId]) => ({ spotId, reason: reason as OperatorHoldReason, operationId })),
       lifts: lifts.map(([spotId, operationId, basis]) => ({ spotId, operationId, basis: basis as OperatorLiftBasis })),
