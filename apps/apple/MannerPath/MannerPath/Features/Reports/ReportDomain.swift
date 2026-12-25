@@ -101,6 +101,19 @@ nonisolated struct ReportClaim: Codable, Equatable, Sendable {
 
     static let hostNameMaxLength = 80
 
+    /// The longest whole-character prefix that fits the API's UTF-16 limit, so an emoji is never split.
+    static func clipped(_ text: String, toUTF16 limit: Int) -> String {
+        var count = 0
+        var end = text.startIndex
+        for index in text.indices {
+            let width = text[index].utf16.count
+            if count + width > limit { break }
+            count += width
+            end = text.index(after: index)
+        }
+        return String(text[..<end])
+    }
+
     /// A name of only spaces does not identify a place; the server applies the same rule.
     var hasPlaceName: Bool { !(hostName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     static let hoursNoteMaxLength = 120
@@ -330,8 +343,9 @@ nonisolated struct ReportRequest: Encodable, Sendable {
     private static func isValid(_ claim: ReportClaim) -> Bool {
         if claim.spotSubtype != nil && claim.spotType == "unknown" { return false }
         if claim.accessDetail != nil && claim.accessType != "facilityOnly" { return false }
-        if let name = claim.hostName, name.isEmpty || name.count > ReportClaim.hostNameMaxLength { return false }
-        if let hours = claim.hoursNote, hours.isEmpty || hours.count > ReportClaim.hoursNoteMaxLength { return false }
+        // The API counts UTF-16 code units (JavaScript string length), not Swift characters.
+        if let name = claim.hostName, name.isEmpty || name.utf16.count > ReportClaim.hostNameMaxLength { return false }
+        if let hours = claim.hoursNote, hours.isEmpty || hours.utf16.count > ReportClaim.hoursNoteMaxLength { return false }
         return true
     }
 

@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Day you saw it": {"localizations": {"ja": {"stringUnit": {"state": "translated", "value": "確認した日"}}}},
     "Know a smoking place that isn't listed yet? Send its location and what you know. MannerPath reviews it and adds approved information to the map.": {"localizations": {"ja": {"stringUnit": {"state": "translated", "value": "まだ掲載されていない喫煙所を知っていますか？場所と分かる情報を送ってください。運営が確認し、承認された情報を地図に追加します。"}}}},
     "3. Describe the smoking place": {"localizations": {"ja": {"stringUnit": {"state": "translated", "value": "3. 種類や利用条件を入力"}}}},
     "4. Review before sending": {"localizations": {"ja": {"stringUnit": {"state": "translated", "value": "4. 内容を確認して送信"}}}},

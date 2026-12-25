@@ -177,6 +177,15 @@ struct MultiConfidenceTests {
             unnamed.claim?.hostName = blank
             #expect(throws: ReportValidationError.missingPlaceName) { try ReportRequest.encoded(draft: unnamed, installId: UUID(), limits: current) }
         }
+        // The server counts UTF-16 code units: 79 kana and one emoji are 80 characters but 81 units.
+        var tooLong = draft
+        tooLong.claim?.hostName = String(repeating: "あ", count: 79) + "🚬"
+        #expect(throws: ReportValidationError.invalidClaim) { try ReportRequest.encoded(draft: tooLong, installId: UUID(), limits: current) }
+        let clipped = ReportClaim.clipped(String(repeating: "あ", count: 79) + "🚬", toUTF16: ReportClaim.hostNameMaxLength)
+        #expect(clipped == String(repeating: "あ", count: 79), "the emoji is dropped whole, never split")
+        var fits = draft
+        fits.claim?.hostName = clipped
+        #expect(throws: Never.self) { try ReportRequest.encoded(draft: fits, installId: UUID(), limits: current) }
         var wrongType = ReportDraft(type: .exists, spotId: "sp_01V64NN31G72E5KJJ5W22W1A1J")
         wrongType.claim = ReportClaim(spotType: "ashtray")
         #expect(throws: ReportValidationError.unexpectedClaim) { try ReportRequest.encoded(draft: wrongType, installId: UUID(), limits: current) }

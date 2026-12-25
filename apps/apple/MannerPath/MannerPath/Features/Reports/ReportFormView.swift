@@ -517,7 +517,7 @@ extension ReportFormView {
         Section {
             TextField("Example: Smoking area at the east exit", text: Binding(
                 get: { claim.wrappedValue.hostName ?? "" },
-                set: { claim.wrappedValue.hostName = $0.isEmpty ? nil : String($0.prefix(ReportClaim.hostNameMaxLength)) }
+                set: { claim.wrappedValue.hostName = $0.isEmpty ? nil : ReportClaim.clipped($0, toUTF16: ReportClaim.hostNameMaxLength) }
             ))
             .focused($placeNameFocused)
             .submitLabel(.done)
@@ -589,6 +589,19 @@ extension ReportFormView {
         } header: {
             Text("You are sending")
                 .accessibilityIdentifier("report.review.summary")
+        }
+        // A locked retry sends a fixed payload: its optional answers stay visible, read-only, before it is sent again.
+        if !model.canEditDraft, let saved = draft.claim {
+            Section {
+                NewSpotOptionalFields(claim: .constant(saved))
+                if let day = draft.observedOn {
+                    LabeledContent("Day you saw it", value: day)
+                }
+            } header: {
+                Text("More details (optional)")
+            }
+            .disabled(true)
+            .accessibilityIdentifier("report.review.optional")
         }
         // A saved submission whose photos were lost to a restart is frozen (no edit buttons), but its photos must be
         // chosen again before the retry: offer the picker here without unlocking the report itself.
@@ -884,7 +897,7 @@ private struct NewSpotOptionalFields: View {
         }
         TextField("Opening hours, if you know them", text: Binding(
             get: { claim.hoursNote ?? "" },
-            set: { claim.hoursNote = $0.isEmpty ? nil : String($0.prefix(ReportClaim.hoursNoteMaxLength)) }
+            set: { claim.hoursNote = $0.isEmpty ? nil : ReportClaim.clipped($0, toUTF16: ReportClaim.hoursNoteMaxLength) }
         ))
     }
 }
