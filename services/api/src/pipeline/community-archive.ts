@@ -36,15 +36,22 @@ export async function archiveAppliedApplication(db: Db, opts: { applicationId: s
      WHERE a.application_id = ? AND a.state = 'applied'`,
   ).bind(opts.applicationId).first<{ applied_at: string; content_sha256: string; spot_id: string }>();
   if (!applied) throw new CommunityArchiveError(`archive: ${opts.applicationId} is not an applied application with a spot`);
+  // The archived artifact is the one the importer accepted for this review (ADR-0014), never another valid one.
+  const ledger = await db.prepare("SELECT artifact_sha256 FROM community_artifact_ledger WHERE review_id = ?")
+    .bind(opts.applicationId).first<{ artifact_sha256: string }>();
+  if (ledger?.artifact_sha256 !== sha256) throw new CommunityArchiveError(`archive: ${opts.applicationId} was imported with another artifact`);
   const existing = await db.prepare("SELECT artifact_sha256, spot_id FROM community_publication_archive WHERE application_id = ?")
     .bind(opts.applicationId).first<{ artifact_sha256: string; spot_id: string }>();
   if (existing) {
     if (existing.artifact_sha256 === sha256 && existing.spot_id === applied.spot_id) return "alreadyArchived";
     throw new CommunityArchiveError(`archive: ${opts.applicationId} is already archived with other values`);
   }
+  // A hold placed between the apply and this archive (a run that stopped) is copied in, so the rebuild keeps it.
   await db.prepare(
-    `INSERT INTO community_publication_archive (application_id, artifact_sha256, artifact_json, release_content_sha256, spot_id, applied_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO community_publication_archive (application_id, artifact_sha256, artifact_json, release_content_sha256, spot_id, applied_at,
+       hold_operation_id, hold_reason, held_by, held_at)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, h.operation_id, h.reason, h.held_by, h.held_at
+     FROM (SELECT 1) LEFT JOIN operator_spot_holds h ON h.spot_id = ?5 AND h.lifted_at IS NULL`,
   ).bind(opts.applicationId, sha256, new TextDecoder().decode(opts.artifactBytes), applied.content_sha256, applied.spot_id, applied.applied_at).run();
   return "archived";
 }

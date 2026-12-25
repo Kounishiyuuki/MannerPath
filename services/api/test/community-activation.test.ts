@@ -34,7 +34,7 @@ import { publishTiles } from "../src/tiles/publish.ts";
 import { sequentialSpotIds } from "./support/fixture.ts";
 import { importAllReviewedSources } from "./support/reviewed-fixtures.ts";
 import { SqliteD1, applyPromotionBundle, migratedSqlite } from "./support/sqlite-d1.ts";
-import { type Stores, proposeAbsence, proposeConfirmation, proposeEffect, proposeNewSpot, reportsOf } from "./support/community.ts";
+import { type Stores, archiveApplied, proposeAbsence, proposeConfirmation, proposeEffect, proposeNewSpot, reportsOf } from "./support/community.ts";
 import { v1TileRows } from "./support/tiles.ts";
 import { approveEvidencePhoto } from "./support/evidence-photo.ts";
 
@@ -171,6 +171,7 @@ async function newSpot(db: SqliteD1, hash: string, at: { latitude: number; longi
   await accept(db, id);
   const applicationId = await proposeNewSpot(sim(db), { reportIds: [id], locationReportId: id, decidedBy: "reviewer-1", now: APPLY, tier: "communityReported" });
   const { spotId } = await applyCommunityApplication(db, applicationId, { now: APPLY, newSpotId: sequentialSpotIds(prefix) }) as { spotId: string };
+  await archiveApplied(sim(db), applicationId, APPLY);
   return { spotId, reportId: id };
 }
 const published = (db: SqliteD1, spotId: string) => one(db, "SELECT count(*) AS n FROM tile_snapshot_spots WHERE spot_id = ?", spotId).n === 1;
@@ -349,9 +350,14 @@ test("operator spot hold (ADR-0024): one community spot leaves publication and p
     /held by the operator|NOT NULL|constraint/);
   assert.throws(() => db.raw.prepare("DELETE FROM operator_spot_holds").run(), /never deleted/);
 
-  // Promotion carries the held state: the spot is absent from the bundle and from a fresh target.
+  // Promotion carries the held state: the spot has no spots row or tile in the bundle (ADR-0024), and since ADR-0025
+  // its ID appears only in its archive row, which records the hold so a rebuild keeps it held.
   const bundle = await buildMultiSourcePromotionBundle(db, { registry: simRegistry(SIM_APPROVED) });
-  assert.ok(!bundle.sql.includes(target.spotId) && bundle.sql.includes(other.spotId));
+  const archiveAt = bundle.sql.indexOf("INSERT INTO community_publication_archive ", bundle.sql.indexOf(target.spotId) - 4000);
+  assert.equal(bundle.sql.split(target.spotId).length, 2, "the held spot's ID appears once: in its archive row");
+  assert.ok(archiveAt >= 0 && archiveAt < bundle.sql.indexOf(target.spotId), "and that one place is an archive row");
+  assert.ok(bundle.sql.includes("'personalInformation'"), "which records the hold");
+  assert.ok(bundle.sql.includes(other.spotId));
   const promoted = new SqliteD1(migratedSqlite());
   applyPromotionBundle(promoted.raw, bundle.sql);
   assert.ok(!published(promoted, target.spotId) && published(promoted, other.spotId));

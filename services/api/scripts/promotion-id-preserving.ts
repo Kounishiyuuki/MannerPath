@@ -317,6 +317,10 @@ export async function buildIdPreservingInput(snapshotPath: string, outputPath: s
     for (const { spot } of added) {
       if (!SPOT_ID.test(spot.id)) refuse(`malformed spot ID ${spot.id}`);
       if (livePoints.some(p => distanceM(p, spot) < radius)) refuse(`new spot ${spot.id} is within ${radius} m of a live published spot`);
+      // A new community spot is also a duplicate of anything else added in the same run (two reports of one place).
+      if (declaredAdded.has(spot.id) && added.some(o => o.spot.id !== spot.id && distanceM(o.spot, spot) < radius)) {
+        refuse(`new community spot ${spot.id} is within ${radius} m of another spot added in this run`);
+      }
     }
     const heldNow = (raw.prepare("SELECT spot_id FROM community_publication_archive WHERE hold_operation_id IS NOT NULL ORDER BY spot_id").all() as { spot_id: string }[]).map(r => r.spot_id);
     const report = { preservedPublishedSpots: live.tiles.size - declaredHeld.size, addedSpots, publishedSpots: tiles.size, tiles: (raw.prepare("SELECT count(*) n FROM tile_snapshots").get() as { n: number }).n,

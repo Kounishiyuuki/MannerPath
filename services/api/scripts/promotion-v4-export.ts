@@ -83,10 +83,14 @@ export async function exportPromotionV4(db: DatabaseSync, outputDir: string, opt
   const rows: Record<string, number> = {};
   for (const spec of specs) { const q = query(spec); rows[spec.table] = count(q.sql, q.args); }
   if (!rows.tile_snapshots) refuse("no published tiles");
-  // ADR-0025: a community release without its archive row could not be rebuilt under its ID; never ship one.
+  // ADR-0025: each carried community release has its archive row and each archive row its release; never ship one
+  // that the next ID-preserving rebuild could not re-create under its spot ID.
   if (additive) {
-    const community = releases.filter((r) => sources.find((s) => s.source_id === r.source_id)?.kind === "userReport").length;
-    if (rows.community_publication_archive !== community) refuse(`${community - (rows.community_publication_archive ?? 0)} community release(s) have no archive row; re-run publish-accepted`);
+    const community = JSON.stringify(releases.filter((r) => sources.find((s) => s.source_id === r.source_id)?.kind === "userReport").map((r) => Number(r.release_id)));
+    const missing = count(`SELECT 1 FROM source_releases r WHERE r.release_id IN (SELECT value FROM json_each(?))
+      AND NOT EXISTS (SELECT 1 FROM community_publication_archive a WHERE a.release_content_sha256 = r.content_sha256)`, [community]);
+    if (missing) refuse(`${missing} community release(s) have no archive row; re-run publish-accepted before promotion`);
+    if (rows.community_publication_archive !== JSON.parse(community).length) refuse("community archive rows do not match the carried community releases");
   }
   let declarationBytes = 0;
   const declarations: MultiSourcePromotionSource[] = anchors.map((release, index) => {

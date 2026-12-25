@@ -21,7 +21,7 @@ CREATE TABLE community_publication_archive (
   artifact_sha256         TEXT NOT NULL UNIQUE CHECK (length(artifact_sha256) = 64 AND artifact_sha256 NOT GLOB '*[^0-9a-f]*'),
   artifact_json           TEXT NOT NULL CHECK (json_valid(artifact_json) AND length(artifact_json) <= 65536),
   release_content_sha256  TEXT NOT NULL UNIQUE CHECK (length(release_content_sha256) = 64 AND release_content_sha256 NOT GLOB '*[^0-9a-f]*'),
-  spot_id                 TEXT NOT NULL UNIQUE CHECK (length(spot_id) = 29 AND spot_id GLOB 'sp_[0-9A-HJKMNP-TV-Z]*'),
+  spot_id                 TEXT NOT NULL UNIQUE CHECK (length(spot_id) BETWEEN 8 AND 64),
   applied_at              TEXT NOT NULL CHECK (applied_at GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]Z'),
   hold_operation_id       TEXT CHECK (hold_operation_id IS NULL OR length(hold_operation_id) BETWEEN 8 AND 64),
   hold_reason             TEXT CHECK (hold_reason IS NULL OR hold_reason IN ('inaccurate', 'rightsInfringement', 'personalInformation', 'other')),

@@ -898,6 +898,7 @@ export async function buildMultiSourcePromotionBundle(
   validateCrossSourceMerges(rows);
   await validateSnapshots(rows);
   validateCommunityRights(rows, registry);
+  validateCommunityArchive(rows);
 
   // The attestation and terms counts are declared only when there is one, so a bundle without them keeps its v3 bytes.
   const counts = Object.fromEntries(specs
@@ -1015,6 +1016,19 @@ export async function buildMultiSourcePromotionBundle(
  * travels. The target re-checks the row (0021 tile_snapshot_spots_community_rights); the reviewed list is checked
  * only here, as REVIEWED_SOURCES is.
  */
+/**
+ * ADR-0025: every carried community release has exactly one archive row, and every archive row describes a carried
+ * release. Without its row a release could not be rebuilt under its spot ID, so neither bundle format ships one.
+ */
+function validateCommunityArchive(rows: Map<string, Row[]>): void {
+  const communitySources = new Set((rows.get("sources") ?? []).filter((s) => s.kind === "userReport").map((s) => String(s.source_id)));
+  const releases = new Set((rows.get("source_releases") ?? []).filter((r) => communitySources.has(String(r.source_id))).map((r) => String(r.content_sha256)));
+  const archived = (rows.get("community_publication_archive") ?? []).map((a) => String(a.release_content_sha256));
+  if (releases.size === 0 && archived.length === 0) return;
+  for (const sha of releases) if (!archived.includes(sha)) fail(`community release ${sha} has no archive row; re-run publish-accepted before promotion`);
+  if (archived.length !== releases.size || archived.some((sha) => !releases.has(sha))) fail("community archive rows do not match the carried community releases");
+}
+
 function validateCommunityRights(rows: Map<string, Row[]>, registry: PromotionRegistry): void {
   const communitySources = new Set((rows.get("sources") ?? []).filter((s) => s.kind === "userReport").map((s) => String(s.source_id)));
   const communityReleases = new Set((rows.get("source_releases") ?? [])
