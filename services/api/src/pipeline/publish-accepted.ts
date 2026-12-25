@@ -26,6 +26,8 @@ export interface PublishOptions {
   /** Receives each sealed artifact so the operator keeps the exact bytes that crossed (as `export` does). */
   keepArtifact?: (sha256: string, bytes: Uint8Array) => void;
   limit?: number;
+  /** Only these reports, when given: the batch an operator confirmed; anything accepted later waits for the next run. */
+  onlyReportIds?: ReadonlySet<string>;
   newSpotId?: () => string;
 }
 
@@ -67,6 +69,7 @@ export async function publishAcceptedNewSpots(reports: Db, data: Db, opts: Publi
   const out: PublishOutcome[] = [];
   for (const row of await acceptedNewSpots(reports, data, Math.min(Math.max(opts.limit ?? 50, 1), 200))) {
     const reportId = row.report_id;
+    if (opts.onlyReportIds && !opts.onlyReportIds.has(reportId)) continue;
     if (row.reconciliation_state === "notQueued") {
       try { await setReconciliationState(reports, reportId, "queued", opts.now); }
       catch (e) { out.push({ reportId, status: "refused", step: "queue", reason: reason(e) }); continue; }

@@ -32,8 +32,8 @@ stay the separate maintainer step in `ID_PRESERVING_PROMOTION_RUNBOOK.md`, using
 ## Hold or lift a published place (report terms §8)
 
 Add `--hold <spotId>:<inaccurate|rightsInfringement|personalInformation|other>:<operationId>` or
-`--lift <spotId>:<operationId of the hold>:<correctedAndReviewed|heldInError>` to an `--apply` run. Use
-`--expect-added 0` when there is nothing new. The hold runs on the rebuilt database, and the check step confirms the
+`--lift <spotId>:<operationId of the hold>:<correctedAndReviewed|heldInError>` to an `--apply` run. For an urgent
+removal, add `--holds-only --expect-added 0`: no accepted report is published, so the queue cannot block the hold. The hold runs on the rebuilt database, and the check step confirms the
 spot is gone and every other entry is unchanged. The spot leaves the map only at the GREEN import, so for urgent
 personal information, schedule the import right away.
 
@@ -41,6 +41,7 @@ personal information, schedule the import right away.
 
 - `<work>/audit.json` records each finished step with its digests: counts and public spot IDs only, never report IDs
   or personal data. A failed step is recorded with its error.
+- `--apply` publishes only the reports counted before the confirmation. Reports accepted later wait for the next run.
 - Run the same command again to resume. Finished steps are kept, after their files are re-checked. The rebuild is never
   repeated: the new spot IDs and the reviewed bundle stay the ones you import.
 - Use a new work directory if the rebuilt input changed, if the pending count no longer matches `--expect-added`, or

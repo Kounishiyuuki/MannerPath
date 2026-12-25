@@ -377,9 +377,14 @@ test("reports:publish: dry run, then apply with the dry-run count, resume after 
   // A hold through the command, on a snapshot that lists the new place: gone from the rehearsal, others unchanged.
   const listedGreen = join(dir, "pub-green-listed.sqlite");
   { const g = new DatabaseSync(join(work, "green-rehearsal.sqlite"), { readOnly: true }); g.exec(`VACUUM INTO '${listedGreen}'`); g.close(); }
+  // An unrelated accepted report waits in the queue; --holds-only removes the listing without publishing it.
+  await acceptedReport(reports, { latitude: 38.27, longitude: 140.9 }, { latitude: 38.27001, longitude: 140.90001 }, "仙台 別の喫煙所");
+  const reviewsBeforeHold = reviewsBefore();
   const held = await runReportsPublish({ reports, snapshot: listedGreen, work: join(dir, "pub-hold"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 0, now,
-    log: quiet, holds: [{ spotId, reason: "personalInformation", operationId: "hold-pub-0001" }] });
+    log: quiet, holdsOnly: true, holds: [{ spotId, reason: "personalInformation", operationId: "hold-pub-0001" }] });
   assert.equal(held.steps.check!.newlyHeld, 1);
+  assert.equal(held.steps.check!.newPlaces, 0);
+  assert.equal(reviewsBefore(), reviewsBeforeHold, "a holds-only run writes no review");
   assert.equal((await entries(join(dir, "pub-hold", "green-rehearsal.sqlite"))).has(spotId), false);
 
   // The same work directory against another report store is refused.

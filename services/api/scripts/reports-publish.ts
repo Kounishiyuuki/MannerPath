@@ -55,7 +55,7 @@ export interface PublishAudit {
   version: "reports-publish.v1";
   mode: "dry-run" | "apply";
   snapshotSha256: string;
-  request: { store: string; decidedBy: string; expectAdded: number | null; holds: unknown[]; lifts: unknown[] };
+  request: { store: string; holdsOnly: boolean; decidedBy: string; expectAdded: number | null; holds: unknown[]; lifts: unknown[] };
   pending?: number;
   /** Accepted places beyond this run's batch; the next snapshot after the import picks them up. */
   remaining?: number;
@@ -73,6 +73,8 @@ export interface PublishOptions {
   mode: "dry-run" | "apply";
   expectAdded?: number;
   /** Operator holds (report terms §8) and reviewed lifts of published community spots, run on the rebuilt database. */
+  /** Run only the holds and lifts: no accepted report is published (an urgent removal never waits for the queue). */
+  holdsOnly?: boolean;
   holds?: { spotId: string; reason: OperatorHoldReason; operationId: string }[];
   lifts?: { spotId: string; operationId: string; basis: OperatorLiftBasis }[];
   now: Date;
@@ -116,7 +118,10 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
   mkdirSync(o.work, { recursive: true });
   const snapshotSha256 = await fileSha(o.snapshot);
   // What was asked: a resumed run must ask the same, or it would silently skip a new hold or a changed count.
-  const request = { store: o.store, decidedBy: o.decidedBy, expectAdded: o.expectAdded ?? null, holds: o.holds ?? [], lifts: o.lifts ?? [] };
+  if (o.holdsOnly && (o.mode !== "apply" || ((o.holds?.length ?? 0) + (o.lifts?.length ?? 0)) === 0 || o.expectAdded !== 0)) {
+    refuse("--holds-only needs --apply, --expect-added 0 and at least one --hold or --lift");
+  }
+  const request = { store: o.store, holdsOnly: o.holdsOnly ?? false, decidedBy: o.decidedBy, expectAdded: o.expectAdded ?? null, holds: o.holds ?? [], lifts: o.lifts ?? [] };
   let audit: PublishAudit = { version: "reports-publish.v1", mode: o.mode, snapshotSha256, request, steps: {} };
   if (existsSync(auditPath)) {
     const previous = JSON.parse(readFileSync(auditPath, "utf8")) as PublishAudit;
@@ -158,13 +163,17 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
 
   // Until the rebuild has finished, the queue is read again on every run, so a confirmation never covers a stale count.
   if (!audit.steps.rebuild) delete audit.steps.pending;
+  // The reports this run confirmed, held in memory only (never in the audit). publish-accepted takes no others.
+  let batch = new Set<string>();
   await run("pending", async () => {
     const snap = new DatabaseSync(o.snapshot, { readOnly: true });
     try {
       // A place is a review: reports already under one review (communityVerified) count once; unreviewed ones each.
       // The batch is the first BATCH reports, exactly the ones publish-accepted takes with the same limit.
       const places = (rows: { review_id: string | null; report_id: string }[]) => new Set(rows.map((r) => r.review_id ?? `report:${r.report_id}`)).size;
-      const pending = places(await acceptedNewSpots(o.reports, new SqliteD1(snap), BATCH));
+      const rows = o.holdsOnly ? [] : await acceptedNewSpots(o.reports, new SqliteD1(snap), BATCH);
+      batch = new Set(rows.map((r) => r.report_id));
+      const pending = places(rows);
       const all = places(await acceptedNewSpots(o.reports, new SqliteD1(snap), 1000));
       audit.pending = pending;
       audit.remaining = all - pending;
@@ -182,7 +191,7 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
       now: o.now.toISOString().slice(0, 19) + "Z",
       community: async (db) => {
         if (o.mode === "dry-run") return { added: [], held: [], lifted: [] };
-        const out = await publishAcceptedNewSpots(o.reports, db, { decidedBy: o.decidedBy, now: o.now, limit: BATCH });
+        const out = o.holdsOnly ? [] : await publishAcceptedNewSpots(o.reports, db, { decidedBy: o.decidedBy, now: o.now, limit: BATCH, onlyReportIds: batch });
         const refused = out.filter((r) => r.status === "refused");
         if (refused.length) refuse(`${refused.length} place(s) were refused (${refused.map((r) => r.status === "refused" ? `${r.step}: ${r.reason}` : "").join("; ")})`);
         const added = out.flatMap((r) => (r.status === "applied" && r.spotId ? [r.spotId] : []));
@@ -215,10 +224,14 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
       const applied = await applyPromotionV4(green, files.bundle, digest);
       if (applied.status !== "completed") refuse(`apply-local rehearsal stopped (${applied.status})`);
     } finally { green.close(); }
-    return { wholeBundleSha256: digest };
+    return { wholeBundleSha256: digest, rehearsalSha256: await fileSha(files.green) };
   });
 
+  const rehearsalIntact = async () => {
+    if (!existsSync(files.green) || await fileSha(files.green) !== audit.steps.bundle?.rehearsalSha256) refuse("the apply-local rehearsal changed or disappeared since it was recorded; use a new --work");
+  };
   await run("check", async () => {
+    await rehearsalIntact();
     const live = await publishedEntries(o.snapshot), rehearsal = await publishedEntries(files.green);
     const added = (audit.steps.rebuild?.addedSpotIds ?? []) as string[];
     const snap = new DatabaseSync(o.snapshot, { readOnly: true });
@@ -249,7 +262,7 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
   });
 
   // Whatever was resumed, the artifacts the maintainer will import are re-verified against their recorded digests now.
-  if (!existsSync(files.green)) refuse("the apply-local rehearsal database is missing; use a new --work");
+  await rehearsalIntact();
   await verifyPromotionV4(files.bundle, String(audit.steps.bundle!.wholeBundleSha256));
   await verifyV4ImportPlan(files.plan, String(audit.steps.plan!.wholePlanSha256), String(audit.steps.bundle!.wholeBundleSha256));
   if (audit.remaining) log(`${audit.remaining} more accepted place(s) wait for the next run, after this one is imported.`);
@@ -266,7 +279,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--dry-run" || a === "--apply") own.set(a.slice(2), true);
+    if (a === "--dry-run" || a === "--apply" || a === "--holds-only") own.set(a.slice(2), true);
     else if (a === "--hold" || a === "--lift") {
       const v = argv[++i];
       if (!v || v.split(":").length !== 3) throw new Error(`${a} needs ${a === "--hold" ? "<spotId>:<reason>:<operationId>" : "<spotId>:<operationId of the hold>:<basis>"}`);
@@ -304,6 +317,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       decidedBy: String(own.get("decided-by")),
       store: parsed.target.kind === "remote" ? `${parsed.target.environment}:${parsed.target.databaseId}` : "local", mode: own.has("apply") ? "apply" : "dry-run",
       expectAdded: own.has("expect-added") ? Number(own.get("expect-added")) : undefined, now: new Date(), confirm: ask,
+      holdsOnly: own.has("holds-only"),
       holds: holds.map(([spotId, reason, operationId]) => ({ spotId, reason: reason as OperatorHoldReason, operationId })),
       lifts: lifts.map(([spotId, operationId, basis]) => ({ spotId, operationId, basis: basis as OperatorLiftBasis })),
     });
