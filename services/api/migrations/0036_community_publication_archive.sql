@@ -27,16 +27,21 @@ CREATE TABLE community_publication_archive (
   hold_reason             TEXT CHECK (hold_reason IS NULL OR hold_reason IN ('inaccurate', 'rightsInfringement', 'personalInformation', 'other')),
   held_by                 TEXT CHECK (held_by IS NULL OR length(held_by) BETWEEN 1 AND 64),
   held_at                 TEXT,
+  -- Every lifted hold, oldest first, so a rebuild re-records it and a retried operation ID is never reused (ADR-0024).
+  hold_history_json       TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(hold_history_json) AND json_type(hold_history_json) = 'array'),
   CHECK ((hold_operation_id IS NULL) = (hold_reason IS NULL) AND (hold_reason IS NULL) = (held_by IS NULL)
          AND (held_by IS NULL) = (held_at IS NULL))
 );
 
--- The archived decision never changes. Only the hold columns may change, and only through a hold or a lift.
+-- The archived decision never changes. Only the hold columns may change, and only through a hold or a lift; the
+-- history only grows.
 CREATE TRIGGER community_publication_archive_immutable
 BEFORE UPDATE ON community_publication_archive
 WHEN NEW.application_id IS NOT OLD.application_id OR NEW.artifact_sha256 IS NOT OLD.artifact_sha256
   OR NEW.artifact_json IS NOT OLD.artifact_json OR NEW.release_content_sha256 IS NOT OLD.release_content_sha256
   OR NEW.spot_id IS NOT OLD.spot_id OR NEW.applied_at IS NOT OLD.applied_at
+  OR json_array_length(NEW.hold_history_json) < json_array_length(OLD.hold_history_json)
+  OR substr(NEW.hold_history_json, 1, length(OLD.hold_history_json) - 1) IS NOT substr(OLD.hold_history_json, 1, length(OLD.hold_history_json) - 1)
 BEGIN
   SELECT RAISE(ABORT, 'community_publication_archive: the archived decision is immutable; only the hold columns change');
 END;

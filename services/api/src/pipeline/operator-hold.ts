@@ -95,7 +95,7 @@ export async function liftCommunitySpotHold(
   await db.batch([
     db.prepare("UPDATE operator_spot_holds SET lifted_at = ?, lifted_by = ?, lift_basis = ? WHERE hold_id = ?")
       .bind(now, opts.liftedBy, opts.basis, hold.hold_id),
-    archiveLiftStatement(db, { spotId: opts.spotId, operationId: opts.operationId }),
+    archiveLiftStatement(db, { spotId: opts.spotId, operationId: opts.operationId, liftedBy: opts.liftedBy, liftedAt: now, basis: opts.basis }),
     ...plan.statements,
   ]);
   return { status: "lifted", spotId: opts.spotId, publish: plan.report };

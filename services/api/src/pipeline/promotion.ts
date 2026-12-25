@@ -806,7 +806,7 @@ const REPORT_TERMS_ROWS: TableSpec = {
 const COMMUNITY_ARCHIVE_ROWS: TableSpec = {
   table: "community_publication_archive",
   columns: ["application_id", "artifact_sha256", "artifact_json", "release_content_sha256", "spot_id", "applied_at",
-    "hold_operation_id", "hold_reason", "held_by", "held_at"],
+    "hold_operation_id", "hold_reason", "held_by", "held_at", "hold_history_json"],
   sql: `SELECT * FROM community_publication_archive WHERE release_content_sha256 IN (
           SELECT content_sha256 FROM source_releases WHERE release_id = ?) ORDER BY application_id`,
 };

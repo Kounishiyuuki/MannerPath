@@ -9,6 +9,12 @@ export class CommunityArchiveError extends Error {}
 export interface ArchiveRow {
   application_id: string; artifact_sha256: string; artifact_json: string; release_content_sha256: string; spot_id: string;
   applied_at: string; hold_operation_id: string | null; hold_reason: string | null; held_by: string | null; held_at: string | null;
+  hold_history_json: string;
+}
+
+/** One lifted hold, as the archive keeps it. */
+export interface ArchivedLiftedHold {
+  operationId: string; reason: string; heldBy: string; heldAt: string; liftedBy: string; liftedAt: string; basis: string;
 }
 
 /**
@@ -49,8 +55,11 @@ export async function archiveAppliedApplication(db: Db, opts: { applicationId: s
   // A hold placed between the apply and this archive (a run that stopped) is copied in, so the rebuild keeps it.
   await db.prepare(
     `INSERT INTO community_publication_archive (application_id, artifact_sha256, artifact_json, release_content_sha256, spot_id, applied_at,
-       hold_operation_id, hold_reason, held_by, held_at)
-     SELECT ?1, ?2, ?3, ?4, ?5, ?6, h.operation_id, h.reason, h.held_by, h.held_at
+       hold_operation_id, hold_reason, held_by, held_at, hold_history_json)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, h.operation_id, h.reason, h.held_by, h.held_at,
+       (SELECT json_group_array(json_object('operationId', operation_id, 'reason', reason, 'heldBy', held_by, 'heldAt', held_at,
+          'liftedBy', lifted_by, 'liftedAt', lifted_at, 'basis', lift_basis))
+        FROM (SELECT * FROM operator_spot_holds WHERE spot_id = ?5 AND lifted_at IS NOT NULL ORDER BY hold_id))
      FROM (SELECT 1) LEFT JOIN operator_spot_holds h ON h.spot_id = ?5 AND h.lifted_at IS NULL`,
   ).bind(opts.applicationId, sha256, new TextDecoder().decode(opts.artifactBytes), applied.content_sha256, applied.spot_id, applied.applied_at).run();
   return "archived";
@@ -78,10 +87,13 @@ export function archiveHoldStatement(db: Db, h: { spotId: string; operationId: s
   ).bind(h.operationId, h.reason, h.heldBy, h.heldAt, h.spotId);
 }
 
-/** The statement that clears exactly this hold on the archived row, for the lift's own batch. */
-export function archiveLiftStatement(db: Db, h: { spotId: string; operationId: string }) {
+/** The statement that moves exactly this hold into the row's history, for the lift's own batch. */
+export function archiveLiftStatement(db: Db, h: { spotId: string; operationId: string; liftedBy: string; liftedAt: string; basis: string }) {
   return db.prepare(
-    `UPDATE community_publication_archive SET hold_operation_id = NULL, hold_reason = NULL, held_by = NULL, held_at = NULL
-     WHERE spot_id = ? AND hold_operation_id = ?`,
-  ).bind(h.spotId, h.operationId);
+    `UPDATE community_publication_archive SET
+       hold_history_json = json_insert(hold_history_json, '$[#]', json_object('operationId', hold_operation_id, 'reason', hold_reason,
+         'heldBy', held_by, 'heldAt', held_at, 'liftedBy', ?1, 'liftedAt', ?2, 'basis', ?3)),
+       hold_operation_id = NULL, hold_reason = NULL, held_by = NULL, held_at = NULL
+     WHERE spot_id = ?4 AND hold_operation_id = ?5`,
+  ).bind(h.liftedBy, h.liftedAt, h.basis, h.spotId, h.operationId);
 }

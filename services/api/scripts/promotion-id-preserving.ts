@@ -30,8 +30,8 @@ import { applyMigration, migratedSqlite, migrationFiles, SqliteD1 } from "../tes
 import { COMMUNITY_SOURCE_ID } from "../src/pipeline/community-adapter.ts";
 import { importCommunityArtifact } from "../src/pipeline/community-artifact.ts";
 import { applyCommunityApplication } from "../src/pipeline/community-reconciliation.ts";
-import { type ArchiveRow, archiveAppliedApplication, archivedArtifactBytes } from "../src/pipeline/community-archive.ts";
-import { type OperatorHoldReason, holdCommunitySpot } from "../src/pipeline/operator-hold.ts";
+import { type ArchiveRow, type ArchivedLiftedHold, archiveAppliedApplication, archivedArtifactBytes } from "../src/pipeline/community-archive.ts";
+import { type OperatorHoldReason, type OperatorLiftBasis, holdCommunitySpot, liftCommunitySpotHold } from "../src/pipeline/operator-hold.ts";
 import { TAITO_ADAPTER } from "../src/pipeline/taito-adapter.ts";
 import { TAITO_FIXTURE_RELEASE, TAITO_SOURCE_ID } from "../src/pipeline/taito.ts";
 import { MINATO_ADAPTER, MINATO_FIXTURE_RELEASE, MINATO_SOURCE_ID } from "../src/pipeline/minato-adapter.ts";
@@ -279,7 +279,15 @@ export async function buildIdPreservingInput(snapshotPath: string, outputPath: s
     const addedSpots: Record<string, number> = {};
     for (const id of addSourceIds) addedSpots[id] = (await ingestSource(id, additiveSources[id], freshId)).spotIds.length;
     await publishTiles(db, { now: options.now });
-    // A hold survives the rebuild: re-recorded with its own operation, reason, operator and time (ADR-0024).
+    // Holds survive the rebuild (ADR-0024). Each lifted hold is re-recorded and lifted again, so its operation ID stays
+    // used; then each active hold, with its own operation, reason, operator and time.
+    for (const a of live.archive) {
+      for (const h of JSON.parse(a.hold_history_json) as ArchivedLiftedHold[]) {
+        const held = await holdCommunitySpot(db, { spotId: a.spot_id, reason: h.reason as OperatorHoldReason, heldBy: h.heldBy, operationId: h.operationId, now: new Date(h.heldAt) });
+        const lifted = await liftCommunitySpotHold(db, { spotId: a.spot_id, operationId: h.operationId, basis: h.basis as OperatorLiftBasis, liftedBy: h.liftedBy, now: new Date(h.liftedAt) });
+        if (held.status !== "held" || lifted.status !== "lifted") refuse(`lifted hold ${h.operationId} on ${a.spot_id} did not replay`);
+      }
+    }
     const heldBefore = live.archive.filter(a => a.hold_operation_id !== null);
     for (const a of heldBefore) {
       const held = await holdCommunitySpot(db, { spotId: a.spot_id, reason: a.hold_reason as OperatorHoldReason, heldBy: a.held_by!, operationId: a.hold_operation_id!, now: new Date(a.held_at!) });
@@ -313,7 +321,8 @@ export async function buildIdPreservingInput(snapshotPath: string, outputPath: s
     if (added.length !== addedTotal) refuse(`${addedTotal} new spots were resolved but ${added.length} are published`);
     if (options.expectedAdded !== undefined && addedTotal !== options.expectedAdded) refuse(`expected ${options.expectedAdded} new spots, got ${addedTotal}`);
     const radius = options.duplicateRadiusM ?? DUPLICATE_RADIUS_M;
-    const livePoints = [...live.tiles.values()].map(e => e.spot);
+    // A spot a lift restores in this run is a location like any live one: nothing new may sit within the radius.
+    const livePoints = [...live.tiles.values(), ...[...declaredLifted].map(id => tiles.get(id)!)].map(e => e.spot);
     for (const { spot } of added) {
       if (!SPOT_ID.test(spot.id)) refuse(`malformed spot ID ${spot.id}`);
       if (livePoints.some(p => distanceM(p, spot) < radius)) refuse(`new spot ${spot.id} is within ${radius} m of a live published spot`);

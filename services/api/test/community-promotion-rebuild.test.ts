@@ -206,6 +206,16 @@ test("a reviewed new place survives every rebuild: promotion, source update, hol
   for (const [id, entry] of official) assert.equal(after5.get(id), entry, `official spot ${id} changed`);
   assert.deepEqual(rows(g5, "SELECT hold_operation_id FROM community_publication_archive"), [{ hold_operation_id: null }]);
 
+  // ---- a retried hold after the lift's rebuild is a replay, not a new hold (ADR-0024 operation IDs stay used) --------
+  const p6 = join(dir, "pipeline-6.sqlite");
+  await buildIdPreservingInput(g5, p6, [], { now: "2027-02-17T00:00:00Z", community: async (db) => {
+    const retried = await holdCommunitySpot(db, { spotId, reason: "inaccurate", heldBy: "operator", operationId: holdOp, now: new Date("2027-02-17T00:00:00Z") });
+    assert.equal(retried.status, "alreadyApplied", "the lifted operation is recognised after a rebuild");
+    return { added: [], held: [], lifted: [] };
+  } });
+  assert.equal((await entries(p6)).get(spotId), after1.get(spotId), "and the spot stays listed");
+  assert.equal(JSON.parse(String(rows(p6, "SELECT hold_history_json AS h FROM community_publication_archive")[0].h)).length, 1);
+
   // ---- damage: an altered archive row stops the next rebuild, and no output is left behind ---------------------------
   const damaged = join(dir, "damaged.sqlite");
   { const copy = new DatabaseSync(g5, { readOnly: true }); copy.exec(`VACUUM INTO '${damaged}'`); copy.close(); }
