@@ -113,6 +113,16 @@ export const NewSpotClaim = z.object({
   }
 });
 
+/**
+ * The pre-v1.1 (10) new-place claim: `unknown` and a missing name were valid. Used only to recognise a retry of a
+ * report stored before the requirement, so its receipt can still be answered; it never creates a report.
+ */
+const LegacyNewSpotClaim = z.object({
+  ...NewSpotClaim.def.shape,
+  spotType: NewSpotClaimFields.spotType,
+  hostName: z.string().min(1).max(CLAIM_HOST_NAME_MAX).optional(),
+}).strict();
+
 const SPOT_TYPE = NewSpotClaimFields.spotType;
 
 /**
@@ -148,7 +158,7 @@ const CLAIM_SCHEMAS: Partial<Record<ReportType, z.ZodType>> = {
   tobaccoTypeChanged: TobaccoCorrectionClaim,
 };
 
-const reportFields = <V extends number>(version: V, idempotent = false) => z.object({
+const reportFields = <V extends number>(version: V, idempotent = false, legacyNewPlace = false) => z.object({
   schemaVersion: z.literal(version),
   ...(idempotent ? { idempotencyKey: z.string().regex(IDEMPOTENCY_KEY) } : {}),
   type: z.enum(REPORT_TYPES),
@@ -169,7 +179,7 @@ const reportFields = <V extends number>(version: V, idempotent = false) => z.obj
   // other types unless a correction below accepts one.
   // ADR-0013: the correction a typeChanged / accessChanged / tobaccoTypeChanged report proposes. Validated per type
   // below; the union only names the shapes that exist.
-  claim: z.union([NewSpotClaim, TypeCorrectionClaim, AccessCorrectionClaim, TobaccoCorrectionClaim]).optional(),
+  claim: z.union([legacyNewPlace ? LegacyNewSpotClaim : NewSpotClaim, TypeCorrectionClaim, AccessCorrectionClaim, TobaccoCorrectionClaim]).optional(),
   // No `attestation` field: v1 is the unattested version, and in v2 attestation material travels
   // in the envelope, outside the signed payload (ADR-0007 §6).
 }).strict().superRefine((r, ctx) => {
@@ -186,11 +196,11 @@ const reportFields = <V extends number>(version: V, idempotent = false) => z.obj
   if (!needsLocation && r.proposedLocation !== undefined) {
     ctx.addIssue({ code: "custom", path: ["proposedLocation"], message: "not accepted for this report type" });
   }
-  if (r.type === "missing" && r.claim === undefined) {
+  if (!legacyNewPlace && r.type === "missing" && r.claim === undefined) {
     ctx.addIssue({ code: "custom", path: ["claim"], message: "required for a new place" });
   }
   if (r.claim !== undefined) {
-    const schema = CLAIM_SCHEMAS[r.type];
+    const schema = legacyNewPlace && r.type === "missing" ? LegacyNewSpotClaim : CLAIM_SCHEMAS[r.type];
     if (schema === undefined) {
       ctx.addIssue({ code: "custom", path: ["claim"], message: "not accepted for this report type" });
     } else {
@@ -208,6 +218,8 @@ export const ReportRequestV1 = reportFields(REPORT_SCHEMA_VERSION);
  * one draft's identity.
  */
 export const ReportPayloadV3 = reportFields(ATTESTED_REPORT_SCHEMA_VERSION, true);
+/** Receipt lookup only: a retry of a v3 report stored before the new-place requirements (src/app.ts). */
+export const ReportPayloadV3Legacy = reportFields(ATTESTED_REPORT_SCHEMA_VERSION, true, true);
 
 /** Canonical standard base64 is re-checked byte-exactly when decoded (src/attest/bytes.ts). */
 const base64 = (maxLength: number) => z.string().min(4).max(maxLength).regex(/^[A-Za-z0-9+/]+={0,2}$/);
