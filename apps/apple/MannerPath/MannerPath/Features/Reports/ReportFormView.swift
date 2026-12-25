@@ -34,6 +34,7 @@ struct ReportFormView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { scrollProxy in
             Form {
                 if choosingFollowUp, let followUp = model.photoFollowUp {
                     followUpChoice(followUp)
@@ -124,6 +125,11 @@ struct ReportFormView: View {
                 }
                 Section { status }
             }
+            // Opening the optional details brings them into view instead of leaving them below the fold.
+            .onChange(of: showingMoreDetails) { _, open in
+                if open { withAnimation { scrollProxy.scrollTo("report.moreDetails", anchor: .top) } }
+            }
+            }
             // A new step starts at its top, not at the previous step's scroll position.
             .id(isMissing ? newPlaceStep.rawValue : 0)
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -139,7 +145,9 @@ struct ReportFormView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if isMissing, newPlaceStep != .review, model.draft != nil {
+                // While typing, the keyboard and its Done button own the bottom of the screen; at the largest text
+                // sizes a second bar above the keyboard would leave almost no room for the field being edited.
+                if isMissing, newPlaceStep != .review, model.draft != nil, !placeNameFocused, !additionalDetailFocused {
                     newPlaceStepBar
                 }
             }
@@ -152,7 +160,8 @@ struct ReportFormView: View {
                     if additionalDetailFocused || placeNameFocused {
                         Spacer()
                         Button("Done") { additionalDetailFocused = false; placeNameFocused = false }
-                            .accessibilityLabel("Finish editing additional detail")
+                            // Names the field being edited, so VoiceOver says what this Done finishes.
+                            .accessibilityLabel(placeNameFocused ? "Finish entering the place name" : "Finish editing additional detail")
                             .accessibilityIdentifier("report.note.done")
                     }
                 }
@@ -521,16 +530,14 @@ extension ReportFormView {
             ))
             .focused($placeNameFocused)
             .submitLabel(.done)
+            .onSubmit { placeNameFocused = false }
             .textInputAutocapitalization(.words)
             .accessibilityLabel("Place name (required)")
             .accessibilityIdentifier("report.claim.name")
         } header: {
             RequiredHeader(title: "Place name")
         } footer: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("A shop or facility name, or a description that identifies it if there is no official name. MannerPath sets the listed name.")
-                Text("Names and free-text hours are for review and are subject to minimization based on 90 days after receipt. See the terms and privacy policy for processing and separately retained records.")
-            }
+            Text("A shop or facility name, or a description that identifies it if there is no official name. MannerPath sets the listed name.")
         }
         Section {
             Picker("Kind of smoking place", selection: claim.spotType) {
@@ -562,6 +569,7 @@ extension ReportFormView {
         } footer: {
             Text("Leave anything you are not sure about as Not stated.")
         }
+        .id("report.moreDetails")
         .disabled(!model.canEditDraft)
     }
 
@@ -581,14 +589,27 @@ extension ReportFormView {
                 LabeledContent("Photos chosen", value: "\(model.photos.photos.count) / 3")
             }
             if model.canEditDraft, !isAccepted {
-                Button("Edit location") { newPlaceStep = .location }
-                    .frame(minHeight: 44)
-                Button("Edit details") { newPlaceStep = .details }
-                    .frame(minHeight: 44)
+                // One row at standard sizes; stacked when the text is too large to fit side by side.
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Button("Edit location") { newPlaceStep = .location }
+                        Spacer()
+                        Button("Edit details") { newPlaceStep = .details }
+                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        Button("Edit location") { newPlaceStep = .location }
+                        Button("Edit details") { newPlaceStep = .details }
+                    }
+                }
+                .buttonStyle(.borderless)
+                .frame(minHeight: 44)
             }
         } header: {
             Text("You are sending")
                 .accessibilityIdentifier("report.review.summary")
+        } footer: {
+            // Shown where the report is reviewed and sent, beside the terms it refers to.
+            Text("Names and free-text hours are for review and are subject to minimization based on 90 days after receipt. See the terms and privacy policy for processing and separately retained records.")
         }
         // A locked retry sends a fixed payload: its optional answers stay visible, read-only, before it is sent again.
         if !model.canEditDraft, let saved = draft.claim {
