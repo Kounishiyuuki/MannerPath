@@ -83,6 +83,11 @@ export async function exportPromotionV4(db: DatabaseSync, outputDir: string, opt
   const rows: Record<string, number> = {};
   for (const spec of specs) { const q = query(spec); rows[spec.table] = count(q.sql, q.args); }
   if (!rows.tile_snapshots) refuse("no published tiles");
+  // ADR-0025: a community release without its archive row could not be rebuilt under its ID; never ship one.
+  if (additive) {
+    const community = releases.filter((r) => sources.find((s) => s.source_id === r.source_id)?.kind === "userReport").length;
+    if (rows.community_publication_archive !== community) refuse(`${community - (rows.community_publication_archive ?? 0)} community release(s) have no archive row; re-run publish-accepted`);
+  }
   let declarationBytes = 0;
   const declarations: MultiSourcePromotionSource[] = anchors.map((release, index) => {
     const source = sources[index], id = String(source.source_id);

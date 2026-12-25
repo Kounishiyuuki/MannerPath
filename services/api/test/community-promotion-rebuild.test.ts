@@ -1,0 +1,205 @@
+// ADR-0025 regression: a reported new place travels the whole production path, and every later ID-preserving rebuild
+// keeps it. Each step is checked:
+//   report -> independent check -> correction -> acceptance -> canonical apply -> promotion -> tiles
+//   -> ordinary source update -> spot kept -> hold -> rebuild -> still held -> lift -> published again
+//   -> 90-day minimization -> listing kept.
+// SYNTHETIC only: local SQLite files standing in for production GREENs. Nothing remote.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { exportPromotionV4 } from "../scripts/promotion-v4-export.ts";
+import { applyPromotionV4 } from "../scripts/promotion-v4-apply.ts";
+import { LIVE_SOURCES, buildIdPreservingInput } from "../scripts/promotion-id-preserving.ts";
+import { sha256Hex } from "../src/db.ts";
+import { KKR_KANAZAWA_SOURCE_ID } from "../src/pipeline/kkr-kanazawa-adapter.ts";
+import { COMMUNITY_SOURCE_ID } from "../src/pipeline/community-adapter.ts";
+import { holdCommunitySpot, liftCommunitySpotHold } from "../src/pipeline/operator-hold.ts";
+import { publishAcceptedNewSpots } from "../src/pipeline/publish-accepted.ts";
+import { ingestRelease } from "../src/pipeline/ingest.ts";
+import { recordReviewedAnchors } from "../src/pipeline/area-anchor.ts";
+import { ensureReviewedSource } from "../src/pipeline/registry.ts";
+import { resolveFirstRelease } from "../src/pipeline/resolve.ts";
+import { applyAdminCorrection, applyAdminDecision, getAdminReport, recordIndependentEvidence } from "../src/reports/admin-review.ts";
+import { createReport } from "../src/reports/create.ts";
+import { applyReportRetention } from "../src/reports/retention.ts";
+import { CURRENT_REPORT_TERMS } from "../src/reports/terms.ts";
+import { readPublishedTiles } from "../src/tiles/parts.ts";
+import { publishTiles } from "../src/tiles/publish.ts";
+import { NOW } from "./support/fixture.ts";
+import { SqliteD1, applyMigration, migratedSqlite, migrationFiles, reportsD1 } from "./support/sqlite-d1.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "mp-community-rebuild-"));
+const RECEIVED = new Date("2026-11-10T03:00:00Z");
+const DECIDED = new Date("2026-11-11T03:00:00Z");
+const PIN = { latitude: 38.26001, longitude: 140.88201 };       // Sendai: no fixture source within 25 m
+const REVIEWED = { latitude: 38.26012, longitude: 140.88215 };
+const REVIEWED_NAME = "仙台駅東口 指定喫煙所";
+const PRIVATE = ["PRIVATE-NOTE-7731", "申請者の入力名 PRIVATE-NAME", "8f1c4d2e-0a3b-4c5d-8e9f-0a1b2c3d4e5f", "c".repeat(64)];
+const at = (iso: string) => iso;
+
+function migratedFile(path: string): DatabaseSync {
+  const db = new DatabaseSync(path);
+  db.exec("PRAGMA foreign_keys=ON;");
+  for (const file of migrationFiles()) applyMigration(db, readFileSync(new URL(`../migrations/${file}`, import.meta.url), "utf8"));
+  return db;
+}
+
+/** v4 build + apply-local into a fresh GREEN file: what production holds after a promotion. Returns the bundle text. */
+async function promote(pipelinePath: string, greenPath: string): Promise<string> {
+  const bundle = join(dir, `bundle-${Math.random().toString(36).slice(2)}`);
+  const pipeline = new DatabaseSync(pipelinePath, { readOnly: true });
+  let digest: string;
+  try { digest = (await exportPromotionV4(pipeline, bundle, { chunkBytes: 4_000_000 })).wholeBundleSha256; } finally { pipeline.close(); }
+  const target = migratedFile(greenPath);
+  try { assert.equal((await applyPromotionV4(target, bundle, digest)).status, "completed"); } finally { target.close(); }
+  return readdirSync(bundle).map((f) => readFileSync(join(bundle, f), "utf8")).join("\n");
+}
+
+async function entries(path: string): Promise<Map<string, string>> {
+  const raw = new DatabaseSync(path, { readOnly: true });
+  try {
+    return new Map((await readPublishedTiles(new SqliteD1(raw))).flatMap((t) => t.spots.map((s) => [s.id, JSON.stringify({ tile: t.tile, spot: s })] as const)));
+  } finally { raw.close(); }
+}
+function rows(path: string, sql: string): Record<string, unknown>[] {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try { return (db.prepare(sql).all() as Record<string, unknown>[]).map((r) => ({ ...r })); } finally { db.close(); }
+}
+
+test.after(() => rmSync(dir, { recursive: true, force: true }));
+
+test("a reviewed new place survives every rebuild: promotion, source update, hold, rebuild, lift and minimization", async () => {
+  // ---- the live GREEN before any community spot (the six production sources, random IDs) ------------------------
+  const live = join(dir, "green-0.sqlite");
+  {
+    const raw = migratedSqlite();
+    const db = new SqliteD1(raw);
+    for (const { adapter, release, fixture } of Object.values(LIVE_SOURCES)) {
+      await ensureReviewedSource(db, adapter.registry.sourceId, NOW);
+      const bytes = new Uint8Array(readFileSync(new URL(fixture, new URL("../scripts/", import.meta.url))));
+      const ingest = await ingestRelease(db, adapter, bytes, release);
+      await recordReviewedAnchors(db, adapter, await sha256Hex(bytes), NOW);
+      assert.equal((await resolveFirstRelease(db, adapter, ingest.releaseId, { now: NOW })).status, "resolved");
+    }
+    await publishTiles(db, { now: NOW });
+    const path = join(dir, "pipeline-0.sqlite");
+    raw.exec(`VACUUM INTO '${path}'`);
+    raw.close();
+    await promote(path, live);
+  }
+  const official = await entries(live);
+  assert.ok(official.size > 500);
+
+  // ---- REPORTS_DB: report, independent check, operator correction, acceptance -------------------------------------
+  const reports = reportsD1();
+  const { reportId } = await createReport(reports, {
+    schemaVersion: 1, type: "missing", installId: PRIVATE[2], proposedLocation: PIN, note: PRIVATE[0],
+    acceptedTermsVersion: CURRENT_REPORT_TERMS.version, claim: { spotType: "ashtray", accessType: "unknown", hostName: PRIVATE[1] },
+  } as any, { now: RECEIVED, attestationStatus: "verified", submitterHash: PRIVATE[3] });
+  const version = async () => (await getAdminReport(reports, reportId, DECIDED)).version;
+  await recordIndependentEvidence(reports, { reportId, basis: "officialSource", sourceUrl: "https://www.city.sendai.jp/", checkedOn: "2026-11-11",
+    expectedVersion: await version(), operationId: crypto.randomUUID(), decidedBy: "operator", placeConfirmed: true }, DECIDED);
+  await applyAdminCorrection(reports, { reportId, expectedVersion: await version(), operationId: crypto.randomUUID(), decidedBy: "operator",
+    displayName: REVIEWED_NAME, latitude: REVIEWED.latitude, longitude: REVIEWED.longitude,
+    claims: { spotType: "designatedOutdoorArea", spotSubtype: null, accessType: "public", accessDetail: null, hostType: "station",
+      environment: "outdoor", supportsPaper: "yes", supportsHeated: "unknown" } }, DECIDED);
+  await applyAdminDecision(reports, { reportId, state: "accepted", reason: "confirmed", expectedVersion: await version(),
+    operationId: crypto.randomUUID(), privacyChecked: true, decidedBy: "operator" }, DECIDED);
+
+  // An unaccepted report next to it never reaches the listing.
+  await createReport(reports, { schemaVersion: 1, type: "missing", installId: PRIVATE[2], proposedLocation: { latitude: 38.3, longitude: 140.9 },
+    acceptedTermsVersion: CURRENT_REPORT_TERMS.version, claim: { spotType: "ashtray", hostName: "未審査" } } as any,
+    { now: RECEIVED, attestationStatus: "verified", submitterHash: "d".repeat(64) });
+
+  const publish = (now: Date) => async (db: SqliteD1) => {
+    const out = await publishAcceptedNewSpots(reports, db, { decidedBy: "operator", now });
+    assert.ok(out.every((o) => o.status !== "refused"), JSON.stringify(out));
+    return { added: out.flatMap((o) => (o.status === "applied" && o.spotId ? [o.spotId] : [])), held: [], lifted: [] };
+  };
+
+  // ---- 1. canonical apply on the rebuilt database + promotion -----------------------------------------------------
+  const p1 = join(dir, "pipeline-1.sqlite"), g1 = join(dir, "green-1.sqlite");
+  const r1 = await buildIdPreservingInput(live, p1, [], { now: at("2026-11-12T00:00:00Z"), community: publish(new Date("2026-11-12T00:00:00Z")) });
+  assert.equal(r1.community!.added.length, 1);
+  const [spotId] = r1.community!.added;
+  const bundle1 = await promote(p1, g1);
+  const after1 = await entries(g1);
+  const listed = JSON.parse(after1.get(spotId)!).spot;
+  assert.equal(listed.name, REVIEWED_NAME, "the operator-reviewed name is listed");
+  assert.deepEqual([listed.latitude, listed.longitude], [REVIEWED.latitude, REVIEWED.longitude], "the reviewed pin is listed");
+  assert.ok(listed.sourceIds.includes(COMMUNITY_SOURCE_ID));
+  for (const [id, entry] of official) assert.equal(after1.get(id), entry, `official spot ${id} changed`);
+  assert.equal(after1.size, official.size + 1, "only the accepted report is listed");
+  for (const needle of PRIVATE) {
+    assert.equal(bundle1.includes(needle), false, `the bundle carries ${needle}`);
+    assert.equal(JSON.stringify([...after1.values()]).includes(needle), false, `a tile carries ${needle}`);
+  }
+  assert.equal(bundle1.includes(reportId) && [...after1.values()].some((e) => e.includes(reportId)), false, "the report ID is never in a tile");
+  assert.equal(rows(g1, "SELECT count(*) AS n FROM community_publication_archive")[0].n, 1, "the archive row travelled");
+
+  // ---- 2. ordinary source update: a reviewed source is added; publish-accepted runs again and adds nothing -------
+  const p2 = join(dir, "pipeline-2.sqlite"), g2 = join(dir, "green-2.sqlite");
+  const r2 = await buildIdPreservingInput(g1, p2, ["kassen-nomura-smoking-places"], { now: at("2026-11-13T00:00:00Z"), community: publish(new Date("2026-11-13T00:00:00Z")) });
+  assert.deepEqual(r2.community!.added, [], "an archived review is never published twice");
+  assert.equal(r2.rebuiltCommunitySpots, 1);
+  await promote(p2, g2);
+  const after2 = await entries(g2);
+  assert.equal(after2.get(spotId), after1.get(spotId), "the community spot keeps its ID and exact entry");
+  assert.equal([...after2.values()].filter((e) => e.includes(COMMUNITY_SOURCE_ID)).length, 1, "no duplicate listing");
+
+  // ---- 3. hold -----------------------------------------------------------------------------------------------------
+  const holdOp = "hold-0001-sendai";
+  const p3 = join(dir, "pipeline-3.sqlite"), g3 = join(dir, "green-3.sqlite");
+  await buildIdPreservingInput(g2, p3, [], { now: at("2026-11-14T00:00:00Z"), community: async (db) => {
+    const held = await holdCommunitySpot(db, { spotId, reason: "inaccurate", heldBy: "operator", operationId: holdOp, now: new Date("2026-11-14T00:00:00Z") });
+    assert.equal(held.status, "held");
+    return { added: [], held: [spotId], lifted: [] };
+  } });
+  await promote(p3, g3);
+  assert.equal((await entries(g3)).has(spotId), false, "a held spot is not listed");
+  assert.deepEqual(rows(g3, "SELECT spot_id, hold_operation_id FROM community_publication_archive"), [{ spot_id: spotId, hold_operation_id: holdOp }]);
+
+  // ---- 4. rebuild with another source update: the hold is not released ----------------------------------------------
+  const p4 = join(dir, "pipeline-4.sqlite"), g4 = join(dir, "green-4.sqlite");
+  const r4 = await buildIdPreservingInput(g3, p4, ["kanazawa-artvillage-smoking-places"], { now: at("2026-11-15T00:00:00Z"), community: publish(new Date("2026-11-15T00:00:00Z")) });
+  assert.deepEqual(r4.heldCommunitySpots, [spotId]);
+  assert.deepEqual(r4.community!.added, [], "a held review is not published again as a new spot");
+  await promote(p4, g4);
+  assert.equal((await entries(g4)).has(spotId), false, "still held after a rebuild and a promotion");
+
+  // ---- 5. 90-day minimization in REPORTS_DB, then lift: listed again, same ID and entry -------------------------------
+  const minimized = new Date("2027-02-15T00:00:00Z");
+  await applyReportRetention(reports, { now: minimized });
+  const left = reports.raw.prepare("SELECT note, claim_host_name, submitter_hash, redacted_at FROM reports WHERE report_id = ?").get(reportId) as Record<string, unknown>;
+  assert.equal(left.note, null); assert.equal(left.claim_host_name, null); assert.equal(left.submitter_hash, null); assert.ok(left.redacted_at);
+  const p5 = join(dir, "pipeline-5.sqlite"), g5 = join(dir, "green-5.sqlite");
+  await buildIdPreservingInput(g4, p5, [], { now: at("2027-02-16T00:00:00Z"), community: async (db) => {
+    const lifted = await liftCommunitySpotHold(db, { spotId, operationId: holdOp, basis: "correctedAndReviewed", liftedBy: "operator", now: new Date("2027-02-16T00:00:00Z") });
+    assert.equal(lifted.status, "lifted");
+    const again = await publishAcceptedNewSpots(reports, db, { decidedBy: "operator", now: new Date("2027-02-16T00:00:00Z") });
+    assert.deepEqual(again, [], "a minimized report is never published again");
+    return { added: [], held: [], lifted: [spotId] };
+  } });
+  await promote(p5, g5);
+  const after5 = await entries(g5);
+  assert.equal(after5.get(spotId), after1.get(spotId), "after minimization and a lift the listing is the reviewed one, under the same ID");
+  for (const [id, entry] of official) assert.equal(after5.get(id), entry, `official spot ${id} changed`);
+  assert.deepEqual(rows(g5, "SELECT hold_operation_id FROM community_publication_archive"), [{ hold_operation_id: null }]);
+
+  // ---- damage: an altered archive row stops the next rebuild, and no output is left behind ---------------------------
+  const damaged = join(dir, "damaged.sqlite");
+  { const copy = new DatabaseSync(g5, { readOnly: true }); copy.exec(`VACUUM INTO '${damaged}'`); copy.close(); }
+  { const db = new DatabaseSync(damaged);
+    // Corruption outside the app's write paths: the trigger is put back so the schema itself still matches.
+    const trigger = (db.prepare("SELECT sql FROM sqlite_master WHERE name = 'community_publication_archive_immutable'").get() as { sql: string }).sql;
+    db.exec("DROP TRIGGER community_publication_archive_immutable");
+    db.exec("UPDATE community_publication_archive SET artifact_json = replace(artifact_json, '仙台', '偽名')");
+    db.exec(trigger);
+    db.close(); }
+  const out = join(dir, "damaged-out.sqlite");
+  await assert.rejects(buildIdPreservingInput(damaged, out, [KKR_KANAZAWA_SOURCE_ID], { now: "2027-02-17T00:00:00Z" }), /no longer matches its SHA-256/);
+  assert.equal(readdirSync(dir).some((f) => f.startsWith("damaged-out")), false, "no output is left behind");
+});

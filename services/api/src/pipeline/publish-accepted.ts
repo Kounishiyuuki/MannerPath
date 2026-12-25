@@ -12,12 +12,13 @@
 import { type Db } from "../db.ts";
 import { setReconciliationState } from "../reports/moderation.ts";
 import { ReviewError, exportReview, proposeNewSpotReview } from "../reports/review.ts";
+import { archiveAppliedApplication } from "./community-archive.ts";
 import { importCommunityArtifact } from "./community-artifact.ts";
 import { CommunityReconciliationError, applyCommunityApplication } from "./community-reconciliation.ts";
 
 export type PublishOutcome =
   | { reportId: string; status: "applied" | "alreadyApplied"; reviewId: string; artifactSha256: string; spotId?: string }
-  | { reportId: string; status: "refused"; step: "queue" | "propose" | "export" | "import" | "apply"; reason: string };
+  | { reportId: string; status: "refused"; step: "queue" | "propose" | "export" | "import" | "apply" | "archive"; reason: string };
 
 export interface PublishOptions {
   decidedBy: string;
@@ -48,7 +49,9 @@ async function acceptedNewSpots(reports: Db, data: Db, limit: number) {
   for (const row of results) {
     if (open.length >= limit) break;
     if (row.review_id !== null) {
-      const done = await data.prepare("SELECT 1 AS n FROM community_reconciliation_applications WHERE application_id = ? AND state = 'applied'")
+      // Finished means archived (ADR-0025): the archive travels with every promotion, so an archived review is never
+      // published twice, and one applied but not yet archived (a run that stopped) resumes and is archived.
+      const done = await data.prepare("SELECT 1 AS n FROM community_publication_archive WHERE application_id = ?")
         .bind(row.review_id).first();
       if (done) continue;
     }
@@ -85,6 +88,8 @@ export async function publishAcceptedNewSpots(reports: Db, data: Db, opts: Publi
     }
     try {
       const applied = await applyCommunityApplication(data, reviewId, { now: opts.now, newSpotId: opts.newSpotId });
+      try { await archiveAppliedApplication(data, { applicationId: reviewId, artifactBytes: artifact.bytes }); }
+      catch (e) { out.push({ reportId, status: "refused", step: "archive", reason: (e as Error).message }); continue; }
       out.push(applied.status === "applied"
         ? { reportId, status: "applied", reviewId, artifactSha256: artifact.sha256, spotId: applied.spotId }
         : { reportId, status: "alreadyApplied", reviewId, artifactSha256: artifact.sha256 });

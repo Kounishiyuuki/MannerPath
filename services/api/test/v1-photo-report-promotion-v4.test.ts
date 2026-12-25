@@ -17,6 +17,7 @@ import jpeg from "jpeg-js";
 import { isoSeconds } from "../src/db.ts";
 import { COMMUNITY_REGISTRY, COMMUNITY_SOURCE_ID } from "../src/pipeline/community-adapter.ts";
 import { importCommunityArtifact } from "../src/pipeline/community-artifact.ts";
+import { archiveAppliedApplication } from "../src/pipeline/community-archive.ts";
 import { applyCommunityApplication } from "../src/pipeline/community-reconciliation.ts";
 import type { PromotionRegistry } from "../src/pipeline/promotion.ts";
 import { reviewedSource } from "../src/pipeline/registry.ts";
@@ -151,6 +152,8 @@ test("a photo-backed single report joins a published corpus as communityReported
   const imported = await importCommunityArtifact(data, artifact.bytes, { now: APPLY });
   assert.equal(imported.status, "imported", JSON.stringify(imported));
   const { spotId } = await applyCommunityApplication(data, reviewId, { now: APPLY, newSpotId: sequentialSpotIds("P") }) as { spotId: string };
+  // ADR-0025: what publish-accepted does after applying, so the spot can be rebuilt under its ID.
+  assert.equal(await archiveAppliedApplication(data, { applicationId: reviewId, artifactBytes: artifact.bytes }), "archived");
   assert.equal(beforeRows.has(spotId), false, "a new ID, never a reused one");
   // Still blocked (pre-approval state): canonical, not published, and the published corpus is byte-for-byte the same.
   await publishTiles(data, { now: isoSeconds(APPLY) });
@@ -183,7 +186,9 @@ test("a photo-backed single report joins a published corpus as communityReported
   // Existing design (same as v3): the community release and source record name the review and evidence report IDs as provenance.
   // They are opaque IDs, only on those canonical rows, never in a tile or the spot detail.
   const lines = bundle.split("\n").filter((l) => l.includes(main.reportId) || l.includes(reviewId));
-  assert.ok(lines.length > 0 && lines.every((l) => l.startsWith("INSERT INTO source_records ") || l.startsWith("INSERT INTO source_releases ")),
+  // ADR-0025 adds the internal archive row (the sanitized artifact), which names the same IDs; still never a tile or detail.
+  assert.ok(lines.length > 0 && lines.every((l) => l.startsWith("INSERT INTO source_records ") || l.startsWith("INSERT INTO source_releases ")
+    || l.startsWith("INSERT INTO community_publication_archive ")),
     lines.map((l) => l.slice(0, 60)).join(" | "));
   for (const tile of v1TileRows(data)) for (const id of [main.reportId, reviewId]) assert.equal(tile.body_json.includes(id), false, `tile names ${id}`);
   assert.equal((await applyPromotionV4(green, join(root, "bundle"), manifest.wholeBundleSha256)).status, "completed");

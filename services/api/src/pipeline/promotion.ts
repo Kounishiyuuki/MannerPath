@@ -799,8 +799,23 @@ const REPORT_TERMS_ROWS: TableSpec = {
         ORDER BY terms_version`,
 };
 
+/**
+ * ADR-0025: the archive of every applied community release in the bundle, held spots included, so the next
+ * ID-preserving rebuild re-creates each spot under its ID and keeps its hold. Last, after every row it describes.
+ */
+const COMMUNITY_ARCHIVE_ROWS: TableSpec = {
+  table: "community_publication_archive",
+  columns: ["application_id", "artifact_sha256", "artifact_json", "release_content_sha256", "spot_id", "applied_at",
+    "hold_operation_id", "hold_reason", "held_by", "held_at"],
+  sql: `SELECT * FROM community_publication_archive WHERE release_content_sha256 IN (
+          SELECT content_sha256 FROM source_releases WHERE release_id = ?) ORDER BY application_id`,
+};
+
 /** v3 with an additive source: the terms rows right after the sources, before any release or tile. */
-export const ADDITIVE_TABLES: readonly TableSpec[] = MULTI_SOURCE_TABLES.flatMap((t) => (t.table === "sources" ? [t, REPORT_TERMS_ROWS] : [t]));
+export const ADDITIVE_TABLES: readonly TableSpec[] = [
+  ...MULTI_SOURCE_TABLES.flatMap((t) => (t.table === "sources" ? [t, REPORT_TERMS_ROWS] : [t])),
+  COMMUNITY_ARCHIVE_ROWS,
+];
 
 /**
  * promotion-bundle.v3: the current releases of several reviewed sources in ONE bootstrap. Every source passes

@@ -5,6 +5,7 @@
 // canonical database is the origin; production follows only through the existing promotion.
 import { type Db, isoSeconds } from "../db.ts";
 import { type PublishReport, planTilePublication } from "../tiles/publish.ts";
+import { archiveHoldStatement, archiveLiftStatement } from "./community-archive.ts";
 
 export const OPERATOR_SPOT_HOLD_EXECUTOR_VERSION = "operator-spot-hold.v1";
 export const OPERATOR_HOLD_REASONS = ["inaccurate", "rightsInfringement", "personalInformation", "other"] as const;
@@ -65,6 +66,8 @@ export async function holdCommunitySpot(
       `INSERT INTO operator_spot_holds (operation_id, spot_id, reason, executor_version, held_by, held_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
     ).bind(opts.operationId, opts.spotId, opts.reason, OPERATOR_SPOT_HOLD_EXECUTOR_VERSION, opts.heldBy, now),
+    // ADR-0025: the archived row carries the hold through promotion, so a rebuild keeps the spot held.
+    archiveHoldStatement(db, { spotId: opts.spotId, operationId: opts.operationId, reason: opts.reason, heldBy: opts.heldBy, heldAt: now }),
     ...plan.statements,
   ]);
   return { status: "held", spotId: opts.spotId, publish: plan.report };
@@ -92,6 +95,7 @@ export async function liftCommunitySpotHold(
   await db.batch([
     db.prepare("UPDATE operator_spot_holds SET lifted_at = ?, lifted_by = ?, lift_basis = ? WHERE hold_id = ?")
       .bind(now, opts.liftedBy, opts.basis, hold.hold_id),
+    archiveLiftStatement(db, { spotId: opts.spotId, operationId: opts.operationId }),
     ...plan.statements,
   ]);
   return { status: "lifted", spotId: opts.spotId, publish: plan.report };
