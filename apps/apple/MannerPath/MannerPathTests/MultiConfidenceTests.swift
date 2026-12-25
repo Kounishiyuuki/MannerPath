@@ -172,7 +172,7 @@ struct MultiConfidenceTests {
         var unknownType = draft
         unknownType.claim?.spotType = "unknown"
         #expect(throws: ReportValidationError.missingSpotType) { try ReportRequest.encoded(draft: unknownType, installId: UUID(), limits: current) }
-        for blank in [nil, "", "   ", "\u{3000}\n"] {
+        for blank in [nil, "", "   ", "\u{3000}\n", "\u{FEFF}", " \u{FEFF} "] {
             var unnamed = draft
             unnamed.claim?.hostName = blank
             #expect(throws: ReportValidationError.missingPlaceName) { try ReportRequest.encoded(draft: unnamed, installId: UUID(), limits: current) }

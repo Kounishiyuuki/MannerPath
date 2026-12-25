@@ -115,7 +115,9 @@ nonisolated struct ReportClaim: Codable, Equatable, Sendable {
     }
 
     /// A name of only spaces does not identify a place; the server applies the same rule.
-    var hasPlaceName: Bool { !(hostName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// JavaScript's `trim()` (the API's blank check) also removes U+FEFF, which Foundation's set does not.
+    private static let apiTrimmed = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
+    var hasPlaceName: Bool { !(hostName ?? "").trimmingCharacters(in: Self.apiTrimmed).isEmpty }
     static let hoursNoteMaxLength = 120
 }
 
