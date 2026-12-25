@@ -943,6 +943,10 @@ struct CenterPinMap: View {
                 .frame(height: 300)
                 .accessibilityElement()
                 .accessibilityLabel("Map with the proposed pin at its centre")
+                // The pin's position is announced and updates as it moves, so it can be checked before confirming.
+                .accessibilityValue(center.map {
+                    String(localized: "Latitude \($0.latitude.formatted(.number.precision(.fractionLength(5)))), longitude \($0.longitude.formatted(.number.precision(.fractionLength(5))))")
+                } ?? "")
                 .accessibilityHint("Pan the map, or use the actions to move the pin about 10 metres.")
                 .accessibilityActions {
                     Button("Move pin north") { nudge(north: 1, east: 0) }

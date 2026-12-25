@@ -183,6 +183,9 @@ final class J_ReportSubmissionUXUITests: MannerPathUITestCase {
         launch(extraArguments: ["-uiTestPhotoReport", "success"])
         openEntry()
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
+        // VoiceOver hears where the pin is, not only that a map exists.
+        let pinValue = app.descendants(matching: .any).matching(NSPredicate(format: "value BEGINSWITH '緯度 '")).firstMatch
+        XCTAssertTrue(pinValue.waitForExistence(timeout: 10), "The map announces the pin's coordinates")
         choosePin()
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
         addPhotoAndAgree()
