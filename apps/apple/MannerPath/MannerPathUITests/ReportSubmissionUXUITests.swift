@@ -43,7 +43,9 @@ final class J_ReportSubmissionUXUITests: MannerPathUITestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         name.tap()
         name.typeText("駅東口の喫煙所")
-        app.buttons["report.note.done"].tap()
+        // The keyboard's own Done key (submitLabel .done) ends the one-line name, as on a device.
+        name.typeText("\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Done on the keyboard ends editing the name")
         let kind = app.buttons["report.claim.type"]
         scrollTo(kind)
         settle(kind)

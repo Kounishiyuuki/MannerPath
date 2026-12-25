@@ -99,7 +99,9 @@ final class I_PhotoReportFlowUITests: MannerPathUITestCase {
         XCTAssertFalse(next.isEnabled, "name and kind are required before step 3")
         name.tap()
         name.typeText("駅東口の喫煙所")
-        app.buttons["report.note.done"].tap()
+        // The keyboard's own Done key (submitLabel .done) ends the one-line name, as on a device.
+        name.typeText("\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Done on the keyboard ends editing the name")
         let kind = app.buttons["report.claim.type"]
         scrollTo(kind)
         kind.tap()

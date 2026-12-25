@@ -157,11 +157,13 @@ struct ReportFormView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
-                    if additionalDetailFocused || placeNameFocused {
+                    // Only the multi-line note needs a toolbar Done: its return key inserts a line break. The one-line
+                    // name ends with the keyboard's own Done key (submitLabel), the standard iOS control, which also
+                    // works at accessibility sizes where a toolbar Done was observed not to end editing.
+                    if additionalDetailFocused {
                         Spacer()
-                        Button("Done") { additionalDetailFocused = false; placeNameFocused = false }
-                            // Names the field being edited, so VoiceOver says what this Done finishes.
-                            .accessibilityLabel(placeNameFocused ? "Finish entering the place name" : "Finish editing additional detail")
+                        Button("Done") { additionalDetailFocused = false }
+                            .accessibilityLabel("Finish editing additional detail")
                             .accessibilityIdentifier("report.note.done")
                     }
                 }

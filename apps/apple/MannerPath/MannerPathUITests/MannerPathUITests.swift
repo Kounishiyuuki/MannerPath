@@ -1016,7 +1016,9 @@ final class G_VisualAuditUITests: MannerPathUITestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         name.tap()
         name.typeText("駅東口の喫煙所")
-        app.buttons["report.note.done"].tap()
+        // The keyboard's own Done key (submitLabel .done) ends the one-line name, as on a device.
+        name.typeText("\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Done on the keyboard ends editing the name")
         app.buttons["report.claim.type"].tap()
         app.buttons["灰皿"].firstMatch.tap()
         let next = app.buttons["report.step.next"]
