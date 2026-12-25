@@ -24,7 +24,7 @@
 //   npm run reports:publish -- --snapshot <dir>/live.sqlite --work <dir>/publish-<date> --decided-by <name> --dry-run \
 //       --remote --env production --database-id <uuid> --confirm-production mannerpath-production-reports
 //   npm run reports:publish -- ... --apply --expect-added <n from the dry run>
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { DatabaseSync } from "node:sqlite";
@@ -45,6 +45,8 @@ import { assertReportStore } from "./remote-report-store.ts";
 export class PublishRefused extends Error {}
 const refuse = (m: string): never => { throw new PublishRefused(`reports:publish refused: ${m}`); };
 
+/** One run publishes at most this many places, the same bound for the preview and the apply. */
+const BATCH = 50;
 const STEPS = ["preflight", "pending", "rebuild", "bundle", "check", "plan"] as const;
 type Step = typeof STEPS[number];
 
@@ -53,7 +55,10 @@ export interface PublishAudit {
   version: "reports-publish.v1";
   mode: "dry-run" | "apply";
   snapshotSha256: string;
+  request: { decidedBy: string; expectAdded: number | null; holds: unknown[]; lifts: unknown[] };
   pending?: number;
+  /** Accepted places beyond this run's batch; the next snapshot after the import picks them up. */
+  remaining?: number;
   steps: Partial<Record<Step, { at: string; [k: string]: unknown }>>;
   failed?: { step: Step; at: string; error: string };
 }
@@ -103,14 +108,19 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
   if (o.mode === "apply" && (o.expectAdded === undefined || !Number.isSafeInteger(o.expectAdded) || o.expectAdded < 0)) {
     refuse("--apply needs --expect-added <the count from the dry run>");
   }
-  mkdirSync(o.work, { recursive: true });
   const auditPath = join(o.work, "audit.json");
+  // The command deletes and rewrites files only in a work directory it created: new, empty, or holding its own audit.
+  if (existsSync(o.work) && !existsSync(auditPath) && readdirSync(o.work).length > 0) refuse("--work must be a new or empty directory");
+  mkdirSync(o.work, { recursive: true });
   const snapshotSha256 = await fileSha(o.snapshot);
-  let audit: PublishAudit = { version: "reports-publish.v1", mode: o.mode, snapshotSha256, steps: {} };
+  // What was asked: a resumed run must ask the same, or it would silently skip a new hold or a changed count.
+  const request = { decidedBy: o.decidedBy, expectAdded: o.expectAdded ?? null, holds: o.holds ?? [], lifts: o.lifts ?? [] };
+  let audit: PublishAudit = { version: "reports-publish.v1", mode: o.mode, snapshotSha256, request, steps: {} };
   if (existsSync(auditPath)) {
     const previous = JSON.parse(readFileSync(auditPath, "utf8")) as PublishAudit;
     if (previous.snapshotSha256 !== snapshotSha256) refuse("this work directory belongs to another snapshot; use a new --work");
     if (previous.mode !== o.mode) refuse(`this work directory holds a ${previous.mode} run; use a new --work`);
+    if (JSON.stringify(previous.request) !== JSON.stringify(request)) refuse("this work directory holds a run with other options (count, holds, lifts or operator); use a new --work");
     audit = { ...previous, failed: undefined };
   }
   const save = () => writeFileSync(auditPath, `${JSON.stringify(audit, null, 2)}\n`);
@@ -127,7 +137,8 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
       log(`${step}: done`);
       save();
     } catch (e) {
-      audit.failed = { step, at: at(), error: (e as Error).message };
+      // The terminal shows the full message; the kept audit never names a report.
+      audit.failed = { step, at: at(), error: (e as Error).message.replace(/rp_[0-9A-HJKMNP-TV-Z]{26}/g, "rp_<redacted>") };
       save();
       throw e;
     }
@@ -146,9 +157,11 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
   await run("pending", async () => {
     const snap = new DatabaseSync(o.snapshot, { readOnly: true });
     try {
-      const pending = (await acceptedNewSpots(o.reports, new SqliteD1(snap), 1000)).length;
+      const all = (await acceptedNewSpots(o.reports, new SqliteD1(snap), 1000)).length;
+      const pending = Math.min(all, BATCH);
       audit.pending = pending;
-      return { pending };
+      audit.remaining = all - pending;
+      return { pending, remaining: all - pending };
     } finally { snap.close(); }
   });
   const pending = audit.pending ?? 0;
@@ -162,7 +175,7 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
       now: o.now.toISOString().slice(0, 19) + "Z",
       community: async (db) => {
         if (o.mode === "dry-run") return { added: [], held: [], lifted: [] };
-        const out = await publishAcceptedNewSpots(o.reports, db, { decidedBy: o.decidedBy, now: o.now });
+        const out = await publishAcceptedNewSpots(o.reports, db, { decidedBy: o.decidedBy, now: o.now, limit: BATCH });
         const refused = out.filter((r) => r.status === "refused");
         if (refused.length) refuse(`${refused.length} place(s) were refused (${refused.map((r) => r.status === "refused" ? `${r.step}: ${r.reason}` : "").join("; ")})`);
         const added = out.flatMap((r) => (r.status === "applied" && r.spotId ? [r.spotId] : []));
@@ -228,6 +241,11 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
     return { wholePlanSha256: plan.wholePlanSha256, files: plan.files.length };
   });
 
+  // Whatever was resumed, the artifacts the maintainer will import are re-verified against their recorded digests now.
+  if (!existsSync(files.green)) refuse("the apply-local rehearsal database is missing; use a new --work");
+  await verifyPromotionV4(files.bundle, String(audit.steps.bundle!.wholeBundleSha256));
+  await verifyV4ImportPlan(files.plan, String(audit.steps.plan!.wholePlanSha256), String(audit.steps.bundle!.wholeBundleSha256));
+  if (audit.remaining) log(`${audit.remaining} more accepted place(s) wait for the next run, after this one is imported.`);
   log(o.mode === "dry-run"
     ? `dry run complete: ${pending} place(s) would be added. Next: the same command with --apply --expect-added ${pending} and a new --work.`
     : `ready for the maintainer's GREEN import (ID_PRESERVING_PROMOTION_RUNBOOK.md): bundle ${files.bundle}, digest ${audit.steps.bundle!.wholeBundleSha256}, plan ${files.plan}, plan digest ${audit.steps.plan!.wholePlanSha256}.`);

@@ -6,7 +6,7 @@
 // SYNTHETIC only: local SQLite files standing in for production GREENs. Nothing remote.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -381,6 +381,22 @@ test("reports:publish: dry run, then apply with the dry-run count, resume after 
     log: quiet, holds: [{ spotId, reason: "personalInformation", operationId: "hold-pub-0001" }] });
   assert.equal(held.steps.check!.newlyHeld, 1);
   assert.equal((await entries(join(dir, "pub-hold", "green-rehearsal.sqlite"))).has(spotId), false);
+
+  // A resumed run asking for something else (here a hold) is refused rather than skipping the request.
+  await assert.rejects(runReportsPublish({ reports, snapshot, work, decidedBy: "operator", mode: "apply", expectAdded: 1, now, log: quiet,
+    holds: [{ spotId, reason: "other", operationId: "hold-pub-late" }] }), /other options/);
+  // A plan altered after it was recorded is refused, not reported ready.
+  const planFile = readdirSync(join(work, "plan")).find((f) => f.endsWith(".json"))!;
+  const original = readFileSync(join(work, "plan", planFile));
+  writeFileSync(join(work, "plan", planFile), original.toString().replace(/"/, '"x'));
+  await assert.rejects(runReportsPublish({ reports, snapshot, work, decidedBy: "operator", mode: "apply", expectAdded: 1, now, log: quiet }));
+  writeFileSync(join(work, "plan", planFile), original);
+  // A directory the command did not create is never used (nothing in it is deleted).
+  const foreign = join(dir, "pub-foreign");
+  mkdirSync(join(foreign, "bundle"), { recursive: true });
+  writeFileSync(join(foreign, "bundle", "keep.txt"), "mine");
+  await assert.rejects(runReportsPublish({ reports, snapshot, work: foreign, decidedBy: "operator", mode: "dry-run", now, log: quiet }), /new or empty/);
+  assert.equal(readFileSync(join(foreign, "bundle", "keep.txt"), "utf8"), "mine");
 
   // A rebuilt input that changed after it was recorded is refused before use.
   const input = new DatabaseSync(join(work, "input.sqlite"));
