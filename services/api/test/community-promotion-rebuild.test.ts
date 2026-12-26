@@ -22,7 +22,7 @@ import { archiveAppliedApplication } from "../src/pipeline/community-archive.ts"
 import { importCommunityArtifact } from "../src/pipeline/community-artifact.ts";
 import { applyCommunityApplication } from "../src/pipeline/community-reconciliation.ts";
 import { setReconciliationState } from "../src/reports/moderation.ts";
-import { exportReview, proposeNewSpotReview } from "../src/reports/review.ts";
+import { checkNewSpotProposal, exportReview, proposeNewSpotReview } from "../src/reports/review.ts";
 import { ingestRelease } from "../src/pipeline/ingest.ts";
 import { recordReviewedAnchors } from "../src/pipeline/area-anchor.ts";
 import { ensureReviewedSource } from "../src/pipeline/registry.ts";
@@ -484,4 +484,29 @@ test("reports:publish previews a multi-report review at its adopted report, and 
   assert.ok(listed.includes(REVIEWED_NAME) && !listed.includes("先に届いた方の名称"), listed);
   await assert.rejects(runReportsPublish({ reports, snapshot: await liveSnapshot(), work: join(dir, "lift-mixed"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now,
     log: () => {}, lifts: [{ spotId: "sp_x", operationId: "hold-xxxx", basis: "heldInError" }] }), /--lift runs only with --holds-only/);
+});
+
+test("a report on its minimization deadline day is refused before export, as the canonical apply would refuse it", async () => {
+  const reports = reportsD1();
+  const reportId = await acceptedReport(reports, PIN, REVIEWED, REVIEWED_NAME);
+  const { minimize_after } = reports.raw.prepare("SELECT minimize_after FROM reports WHERE report_id = ?").get(reportId) as { minimize_after: string };
+  // Earlier the same UTC day than the deadline instant: the timestamp check alone would accept it.
+  const sameDay = new Date(`${minimize_after.slice(0, 10)}T00:00:01Z`);
+  assert.ok(sameDay.toISOString() < minimize_after);
+  const input = { reportIds: [reportId], locationReportId: reportId, tier: "communityReported" as const };
+  assert.match(String(await checkNewSpotProposal(reports, { ...input, now: sameDay })), /minimization deadline today/);
+  assert.equal(await checkNewSpotProposal(reports, { ...input, now: new Date("2026-11-12T00:00:00Z") }), null);
+});
+
+test("publish-accepted refuses a confirmed report whose review changed after the preview", async () => {
+  const reports = reportsD1();
+  const reportId = await acceptedReport(reports, PIN, REVIEWED, REVIEWED_NAME);
+  const now = new Date("2026-11-12T00:00:00Z");
+  await setReconciliationState(reports, reportId, "queued", now);
+  // The preview saw no review; another operator proposes one before the write.
+  await proposeNewSpotReview(reports, { reportIds: [reportId], locationReportId: reportId, decidedBy: "operator", now, tier: "communityReported" });
+  const db = new SqliteD1(migratedSqlite());
+  const out = await publishAcceptedNewSpots(reports, db, { decidedBy: "operator", now, onlyReportIds: new Map([[reportId, null]]) });
+  assert.deepEqual(out.map((o) => [o.status, o.status === "refused" && o.step]), [["refused", "confirm"]]);
+  assert.equal((reports.raw.prepare("SELECT state FROM report_reviews").get() as { state: string }).state, "proposed", "nothing was exported");
 });

@@ -178,7 +178,7 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
   // Until the rebuild has finished, the queue is read again on every run, so a confirmation never covers a stale count.
   if (!audit.steps.rebuild) delete audit.steps.pending;
   // The reports this run confirmed, held in memory only (never in the audit). publish-accepted takes no others.
-  let batch = new Set<string>();
+  let batch = new Map<string, string | null>();
   await run("pending", async () => {
     const snap = new DatabaseSync(o.snapshot, { readOnly: true });
     try {
@@ -221,7 +221,7 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
         listing.push(`  publish    ${r.report_id}  ${name}  ${where}`);
         rows.push(r);
       }
-      batch = new Set(rows.map((r) => r.report_id));
+      batch = new Map(rows.map((r) => [r.report_id, r.review_id]));
       audit.skippedDuplicates = duplicates;
       audit.refusedByProposal = refusedByProposal;
       if (listing.length) log(["accepted places in this batch:", ...listing].join("\n"));
