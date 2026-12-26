@@ -5,6 +5,7 @@
 // canonical database is the origin; production follows only through the existing promotion.
 import { type Db, isoSeconds } from "../db.ts";
 import { type PublishReport, planTilePublication } from "../tiles/publish.ts";
+import { archiveHoldStatement, archiveLiftStatement } from "./community-archive.ts";
 
 export const OPERATOR_SPOT_HOLD_EXECUTOR_VERSION = "operator-spot-hold.v1";
 export const OPERATOR_HOLD_REASONS = ["inaccurate", "rightsInfringement", "personalInformation", "other"] as const;
@@ -37,6 +38,19 @@ export async function holdCommunitySpot(
   if (!OPERATION_ID.test(opts.operationId)) throw new OperatorHoldError("operator hold: operationId must be 8-64 characters of [A-Za-z0-9_-] (e.g. a UUID)");
   if (!ACTOR.test(opts.heldBy)) throw new OperatorHoldError("operator hold: heldBy must be 1-64 characters");
 
+  // A scrubbed spot (ADR-0025) exists only as its archive row, frozen under its personal-information hold.
+  const scrubbed = await db.prepare("SELECT hold_operation_id, hold_reason FROM community_publication_archive WHERE spot_id = ? AND scrubbed_at IS NOT NULL")
+    .bind(opts.spotId).first<{ hold_operation_id: string; hold_reason: string }>();
+  if (scrubbed) {
+    if (scrubbed.hold_operation_id === opts.operationId && scrubbed.hold_reason === opts.reason) return { status: "alreadyApplied", spotId: opts.spotId };
+    throw new OperatorHoldError(`operator hold: ${opts.spotId} was scrubbed and stays held (operation ${scrubbed.hold_operation_id})`);
+  }
+  // A scrubbed spot's operation IDs (active and lifted) live only in its archive row; they stay used for every spot.
+  const usedByScrubbed = await db.prepare(
+    `SELECT spot_id FROM community_publication_archive WHERE scrubbed_at IS NOT NULL AND (hold_operation_id = ?1
+       OR EXISTS (SELECT 1 FROM json_each(hold_history_json) h WHERE json_extract(h.value, '$.operationId') = ?1))`,
+  ).bind(opts.operationId).first<{ spot_id: string }>();
+  if (usedByScrubbed) throw new OperatorHoldError(`operator hold: operation ${opts.operationId} was used on ${usedByScrubbed.spot_id}; use a new operation id`);
   const previous = await db.prepare("SELECT spot_id, reason FROM operator_spot_holds WHERE operation_id = ?")
     .bind(opts.operationId).first<{ spot_id: string; reason: string }>();
   if (previous) {
@@ -65,6 +79,8 @@ export async function holdCommunitySpot(
       `INSERT INTO operator_spot_holds (operation_id, spot_id, reason, executor_version, held_by, held_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
     ).bind(opts.operationId, opts.spotId, opts.reason, OPERATOR_SPOT_HOLD_EXECUTOR_VERSION, opts.heldBy, now),
+    // ADR-0025: the archived row carries the hold through promotion, so a rebuild keeps the spot held.
+    archiveHoldStatement(db, { spotId: opts.spotId, operationId: opts.operationId, reason: opts.reason, heldBy: opts.heldBy, heldAt: now }),
     ...plan.statements,
   ]);
   return { status: "held", spotId: opts.spotId, publish: plan.report };
@@ -81,6 +97,9 @@ export async function liftCommunitySpotHold(
 ): Promise<{ status: "lifted"; spotId: string; publish: PublishReport } | { status: "alreadyLifted"; spotId: string }> {
   if (!OPERATOR_LIFT_BASES.includes(opts.basis)) throw new OperatorHoldError(`operator hold: unknown lift basis ${opts.basis} (${OPERATOR_LIFT_BASES.join("|")})`);
   if (!ACTOR.test(opts.liftedBy)) throw new OperatorHoldError("operator hold: liftedBy must be 1-64 characters");
+  if (await db.prepare("SELECT 1 AS n FROM community_publication_archive WHERE spot_id = ? AND scrubbed_at IS NOT NULL").bind(opts.spotId).first()) {
+    throw new OperatorHoldError(`operator hold: ${opts.spotId} was scrubbed for personal information; it is never lifted. A corrected place is a new report and review.`);
+  }
   const hold = await db.prepare("SELECT hold_id, spot_id, lifted_at FROM operator_spot_holds WHERE operation_id = ?")
     .bind(opts.operationId).first<{ hold_id: number; spot_id: string; lifted_at: string | null }>();
   if (!hold) throw new OperatorHoldError(`operator hold: no hold with operation ${opts.operationId}`);
@@ -92,6 +111,7 @@ export async function liftCommunitySpotHold(
   await db.batch([
     db.prepare("UPDATE operator_spot_holds SET lifted_at = ?, lifted_by = ?, lift_basis = ? WHERE hold_id = ?")
       .bind(now, opts.liftedBy, opts.basis, hold.hold_id),
+    archiveLiftStatement(db, { spotId: opts.spotId, operationId: opts.operationId, liftedBy: opts.liftedBy, liftedAt: now, basis: opts.basis }),
     ...plan.statements,
   ]);
   return { status: "lifted", spotId: opts.spotId, publish: plan.report };

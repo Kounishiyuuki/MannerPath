@@ -34,16 +34,20 @@
 //   effects-queue | reviews | review-withdraw <reviewId>
 //   export <reviewId> [outDir]                                            # writes <outDir>/<sha256>.json; idempotent
 // REPORTS_DB + DB (local canonical) — one step for accepted new places (ADR-0023; re-run safely after any failure):
-//   publish-accepted <decidedBy> [outDir]                                 # queue -> propose -> export -> import -> apply
+//   publish-accepted <decidedBy> [outDir]                                 # RECOVERY/LOCAL only; production uses reports:publish
 // DB (local canonical) — the artifact boundary and its applications:
 //   import <artifact.json>...                                             # imported | alreadyImported | conflict | stale | refused
 //   artifacts | relocations
-//   apply ca_... | withdraw ca_...
+//   apply ca_... <artifact.json>                                          # RECOVERY: apply + archive the imported artifact
+//   withdraw ca_...
 // DB (local canonical) — the operator's per-spot unpublication of a community spot (ADR-0024, report terms §8):
 //   spot-hold <spotId> <inaccurate|rightsInfringement|personalInformation|other> <heldBy> <operationId> <spotId again>
 //   spot-lift <spotId> <operationId of the hold> <correctedAndReviewed|heldInError> <liftedBy> | spot-holds
-//   Then promotion (docs/OPERATIONS.md) carries the change to staging/production. Holds never travel; a held spot
-//   is simply absent from every bundle, and no re-import or re-apply publishes it again before an explicit lift.
+//   Then promotion (docs/OPERATIONS.md) carries the change to staging/production. A held spot is absent from every
+//   tile; only its archive row (ADR-0025) travels, carrying the hold, so no rebuild, re-import or re-apply publishes
+//   it again before an explicit lift. Normal publication is `npm run reports:publish` (docs/release/ONE_COMMAND_PUBLISH.md).
+//   `apply` and `publish-accepted` here are recovery steps on the local canonical DB; `apply` always archives (ADR-0025),
+//   so a promotion can never meet an applied but unarchived community release.
 //   effects | effect-apply ce_... | effect-hold ce_... | effect-lift ce_... <liftedBy> | effect-withdraw ce_...
 //   upgrade ce_... <decidedBy>
 //   absence-apply cn_... | absence-hold cn_... | absence-lift cn_... <liftedBy> | absence-withdraw cn_...
@@ -67,12 +71,13 @@ import {
 } from "../src/pipeline/operator-hold.ts";
 import { REVOCATION_REASONS, type RevocationReason, listRevocations, revokeKey } from "../src/attest/revocation.ts";
 import { publishAcceptedNewSpots } from "../src/pipeline/publish-accepted.ts";
+import { archiveAppliedApplication, assertArchivable } from "../src/pipeline/community-archive.ts";
 import { type ModerationTarget, moderationTarget, targetBanner } from "../src/reports/moderation-target.ts";
 import {
   exportReview, listExistingSpotQueue, listNewSpotCandidates, listReviews, proposeAbsenceReview, proposeEffectReview,
   proposeNewSpotReview, withdrawReview,
 } from "../src/reports/review.ts";
-import { REPORT_STORE_SCHEMA } from "../src/reports/evidence-artifact.ts";
+import { assertReportStore, remoteReportStore } from "./remote-report-store.ts";
 import {
   applyCommunityEffect, holdCommunityEffect, liftCommunityHold, listCommunityEffects, withdrawCommunityEffect,
 } from "../src/pipeline/community-effects.ts";
@@ -189,6 +194,7 @@ try {
   } else if (command === "publish-accepted") {
     const [decidedBy, outDir = "community-artifacts"] = args;
     if (!decidedBy) throw new Error("usage: publish-accepted <decidedBy> [outDir]");
+    console.error("note: publish-accepted is a recovery/local step; publication to staging or production is npm run reports:publish");
     mkdirSync(outDir, { recursive: true });
     const results = await publishAcceptedNewSpots(reports, data, { decidedBy, now,
       keepArtifact: (sha, bytes) => writeFileSync(resolve(outDir, `${sha}.json`), bytes) });
@@ -203,9 +209,15 @@ try {
   } else if (command === "relocations") {
     json(await communityRelocationCandidates(data));
   } else if (command === "apply") {
-    const [applicationId] = args;
-    if (!applicationId) throw new Error("usage: apply <applicationId>");
-    console.log("apply", applicationId, await applyCommunityApplication(data, applicationId, { now }));
+    // Recovery only, and never half done: the application is applied and archived with the artifact the importer took,
+    // or the command fails. Without the artifact there is no apply (an unarchived release could not be promoted).
+    const [applicationId, artifactFile] = args;
+    if (!applicationId || !artifactFile) throw new Error("usage: apply <applicationId> <artifact.json> (the file `import` took; normal publication is npm run reports:publish)");
+    const bytes = new Uint8Array(readFileSync(artifactFile));
+    await assertArchivable(data, { applicationId, artifactBytes: bytes });
+    const result = await applyCommunityApplication(data, applicationId, { now });
+    console.log("apply", applicationId, result);
+    console.log("archive", applicationId, await archiveAppliedApplication(data, { applicationId, artifactBytes: bytes }));
   } else if (command === "redact-report") {
     const [reportId, again] = args;
     if (!reportId || again !== reportId) throw new Error("usage: redact-report <reportId> <reportId again> (the id twice, to confirm)");
@@ -302,40 +314,6 @@ try {
   if (remote !== null) {
     await remote.proxy.dispose();
     rmSync(remote.dir, { recursive: true, force: true });
-  }
-}
-
-/**
- * A proxy over the ONE remote binding the maintainer named: a throwaway config that declares only REPORTS_DB, marked
- * remote, with the id typed at the console. The committed config and its placeholders are never edited.
- */
-async function remoteReportStore(t: Extract<ModerationTarget, { kind: "remote" }>) {
-  const dir = mkdtempSync(join(tmpdir(), "mannerpath-reports-"));
-  const configPath = join(dir, "wrangler.json");
-  writeFileSync(configPath, JSON.stringify({
-    name: `mannerpath-reports-moderation-${t.environment}`,
-    compatibility_date: "2026-09-01",
-    d1_databases: [{ binding: "REPORTS_DB", database_name: t.databaseName, database_id: t.databaseId, remote: true }],
-  }));
-  try {
-    return { dir, proxy: await getPlatformProxy<{ REPORTS_DB: Db }>({ configPath, remoteBindings: true, persist: false }) };
-  } catch (e) {
-    rmSync(dir, { recursive: true, force: true });
-    throw new Error(`remote report store ${t.databaseName} is unreachable; nothing was done, and there is no fallback (${(e as Error).message})`);
-  }
-}
-
-/** The report store says what it is before any command touches it; a canonical database or an empty one is refused. */
-async function assertReportStore(db: Db): Promise<void> {
-  let rows: { key: string; value: string }[];
-  try {
-    rows = (await db.prepare("SELECT key, value FROM report_store_meta").all<{ key: string; value: string }>()).results;
-  } catch {
-    throw new Error("this database is not a migrated report store (run npm run local:reports:migrate for local)");
-  }
-  const meta = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-  if (meta.store !== "mannerpath-reports" || meta.schema !== REPORT_STORE_SCHEMA) {
-    throw new Error(`this database is not a ${REPORT_STORE_SCHEMA} report store`);
   }
 }
 

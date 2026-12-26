@@ -30,7 +30,7 @@ import { publishTiles } from "../src/tiles/publish.ts";
 import { sequentialSpotIds } from "./support/fixture.ts";
 import { importAllReviewedSources } from "./support/reviewed-fixtures.ts";
 import { SqliteD1, applyPromotionBundle, migratedSqlite, reportsD1 } from "./support/sqlite-d1.ts";
-import { DRAFT_TERMS_VERSION, type Stores, blockCommunitySource, proposeEffect, proposeNewSpot, stores as pairedStores } from "./support/community.ts";
+import { DRAFT_TERMS_VERSION, type Stores, archiveApplied, blockCommunitySource, proposeEffect, proposeNewSpot, stores as pairedStores } from "./support/community.ts";
 import { v1TileRows } from "./support/tiles.ts";
 import { approveEvidencePhoto } from "./support/evidence-photo.ts";
 
@@ -101,6 +101,7 @@ async function communitySpot(s: Stores, at: { latitude: number; longitude: numbe
   await acceptAndQueue(s.reports, a, b);
   const applicationId = await proposeNewSpot(s, { reportIds: [a, b], locationReportId: a, decidedBy: "reviewer-1", now: APPLY });
   const result = await applyCommunityApplication(s.data, applicationId, { now: APPLY, newSpotId: sequentialSpotIds(prefix) }) as { releaseId: number; spotId: string };
+  await archiveApplied(s, applicationId, APPLY);
   return { ...result, reportIds: [a, b], applicationId };
 }
 
@@ -292,7 +293,7 @@ test("promotion v3 carries several additive community releases to a fresh databa
     batch: (queries) => db.batch(queries),
   };
   const bundle = await buildMultiSourcePromotionBundle(boundedDb, { registry: SIMULATED_REGISTRY });
-  assert.ok(statements <= 27, `promotion must read tables as sets, got ${statements} statements`);
+  assert.ok(statements <= 28, `promotion must read tables as sets, got ${statements} statements`);
   const community = bundle.manifest.sources.find((s) => s.sourceId === COMMUNITY_SOURCE_ID)!;
   assert.deepEqual(community.additiveReleases!.map((r) => r.releaseId), [first.releaseId, second.releaseId].sort((a, b) => a - b));
   assert.equal(community.releaseId, Math.min(first.releaseId, second.releaseId), "the anchor is the lowest release");

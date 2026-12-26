@@ -37,7 +37,7 @@ import { SOURCE_ADAPTERS } from "../src/pipeline/adapters.ts";
 import { SENDAI_SOURCE_ID } from "../src/pipeline/sendai-adapter.ts";
 import { importAllReviewedSources } from "./support/reviewed-fixtures.ts";
 import { SqliteD1, applyPromotionBundle, migratedSqlite, reportsD1 } from "./support/sqlite-d1.ts";
-import { DRAFT_TERMS_VERSION, blockCommunitySource, proposeConfirmation, proposeEffect, proposeNewSpot, reportsOf, storesOf } from "./support/community.ts";
+import { DRAFT_TERMS_VERSION, archiveApplied, blockCommunitySource, proposeConfirmation, proposeEffect, proposeNewSpot, reportsOf, storesOf } from "./support/community.ts";
 import { assertNothingPrivate, publicSurface } from "./support/public-surface.ts";
 import { v1TileRows } from "./support/tiles.ts";
 import { v1TileBody } from "./support/tiles.ts";
@@ -111,6 +111,7 @@ async function reportedSpot(db: SqliteD1, claim: Claim, prefix = "R", hash = HAS
   await acceptAndQueue(db, id);
   const applicationId = await proposeNewSpot(storesOf(db), { reportIds: [id], locationReportId: id, decidedBy: "reviewer-1", now: APPLY, tier: "communityReported" });
   const result = await applyCommunityApplication(db, applicationId, { now: APPLY, newSpotId: sequentialSpotIds(prefix) }) as { spotId: string; releaseId: number };
+  await archiveApplied(storesOf(db), applicationId, APPLY);
   return { ...result, reportId: id };
 }
 
@@ -119,7 +120,9 @@ async function verifiedSpot(db: SqliteD1, claims: [Claim | null, Claim | null], 
   const b = await newSpotReport(db, HASHES[1], claims[1], { at });
   await acceptAndQueue(db, a, b);
   const applicationId = await proposeNewSpot(storesOf(db), { reportIds: [a, b], locationReportId: a, decidedBy: "reviewer-1", now: APPLY });
-  return await applyCommunityApplication(db, applicationId, { now: APPLY, newSpotId: sequentialSpotIds(prefix) }) as { spotId: string; releaseId: number };
+  const applied = await applyCommunityApplication(db, applicationId, { now: APPLY, newSpotId: sequentialSpotIds(prefix) }) as { spotId: string; releaseId: number };
+  await archiveApplied(storesOf(db), applicationId, APPLY);
+  return applied;
 }
 
 async function world() {
@@ -463,6 +466,7 @@ test("promotion v3 carries a sanitized communityReported spot; no report, note, 
   await acceptAndQueue(db, withText);
   const app2 = await proposeNewSpot(storesOf(db), { reportIds: [withText], locationReportId: withText, decidedBy: "r", now: APPLY, tier: "communityReported" });
   const cafe = await applyCommunityApplication(db, app2, { now: APPLY, newSpotId: sequentialSpotIds("T") }) as { spotId: string };
+  await archiveApplied(storesOf(db), app2, APPLY);
   simulateRightsGranted(db);
   await publishTiles(db, { now: isoSeconds(APPLY) });
 
