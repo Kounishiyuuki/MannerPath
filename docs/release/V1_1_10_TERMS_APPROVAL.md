@@ -4,7 +4,7 @@
 
 ## 1. 候補の全文
 
-`docs/legal/REPORT_TERMS_V2_CANDIDATE.md`（本文は 4〜148 行目。末尾の「候補の管理メモ」は承認時に削除します）。
+`docs/legal/REPORT_TERMS_V2_CANDIDATE.md`（本文は 4〜145 行目。末尾の「候補の管理メモ」は承認時に削除します）。
 
 ## 2. 旧版との差分
 
@@ -19,7 +19,7 @@
 取り下げ・個別の非公開（第8条）。
 
 確認方法：
-`diff <(sed 's/[[:space:]]*$//' docs/legal/report-terms/report-terms.2026-12-24.md) <(sed -n '4,148p' docs/legal/REPORT_TERMS_V2_CANDIDATE.md | sed 's/[[:space:]]*$//')`
+`diff <(sed 's/[[:space:]]*$//' docs/legal/report-terms/report-terms.2026-12-24.md) <(sed -n '4,145p' docs/legal/REPORT_TERMS_V2_CANDIDATE.md | sed 's/[[:space:]]*$//')`
 
 ## 3. 確定する版番号と施行日
 
