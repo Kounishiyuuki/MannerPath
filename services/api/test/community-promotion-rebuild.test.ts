@@ -77,11 +77,12 @@ function rows(path: string, sql: string): Record<string, unknown>[] {
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
 /** A new-place report through the admin path: independent check, operator correction, acceptance. */
-async function acceptedReport(reports: SqliteD1, pin: { latitude: number; longitude: number }, reviewed: { latitude: number; longitude: number }, name: string): Promise<string> {
+async function acceptedReport(reports: SqliteD1, pin: { latitude: number; longitude: number }, reviewed: { latitude: number; longitude: number }, name: string,
+  submitterHash = PRIVATE[3]): Promise<string> {
   const { reportId } = await createReport(reports, {
     schemaVersion: 1, type: "missing", installId: PRIVATE[2], proposedLocation: pin, note: PRIVATE[0],
     acceptedTermsVersion: CURRENT_REPORT_TERMS.version, claim: { spotType: "ashtray", accessType: "unknown", hostName: PRIVATE[1] },
-  } as any, { now: RECEIVED, attestationStatus: "verified", submitterHash: PRIVATE[3] });
+  } as any, { now: RECEIVED, attestationStatus: "verified", submitterHash });
   const version = async () => (await getAdminReport(reports, reportId, DECIDED)).version;
   await recordIndependentEvidence(reports, { reportId, basis: "officialSource", sourceUrl: "https://www.city.sendai.jp/", checkedOn: "2026-11-11",
     expectedVersion: await version(), operationId: crypto.randomUUID(), decidedBy: "operator", placeConfirmed: true }, DECIDED);
@@ -458,4 +459,22 @@ test("reports:publish dry run names a place the proposal would refuse, and apply
   const applied = await runReportsPublish({ reports, snapshot, work: join(dir, "odd-apply"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: () => {} });
   assert.equal(applied.steps.check!.newPlaces, 1);
   assert.equal((reports.raw.prepare("SELECT reconciliation_state AS s FROM report_moderation WHERE report_id = ?").get(odd) as { s: string }).s, "notQueued", "the refused place was not touched");
+});
+
+test("reports:publish previews a multi-report review at its adopted report, and never lifts alongside new places", async () => {
+  const { runReportsPublish } = await import("../scripts/reports-publish.ts");
+  const reports = reportsD1();
+  const first = await acceptedReport(reports, PIN, REVIEWED, "先に届いた方の名称");
+  const second = await acceptedReport(reports, { latitude: PIN.latitude + 0.0001, longitude: PIN.longitude }, { latitude: REVIEWED.latitude + 0.0001, longitude: REVIEWED.longitude }, REVIEWED_NAME, "e".repeat(64));
+  const now = new Date("2026-11-12T00:00:00Z");
+  for (const id of [first, second]) await setReconciliationState(reports, id, "queued", now);
+  // Two reporters, one place: the operator adopts the later report's pin and name.
+  await proposeNewSpotReview(reports, { reportIds: [first, second], locationReportId: second, decidedBy: "operator", now, tier: "communityVerified" });
+  const lines: string[] = [];
+  const dry = await runReportsPublish({ reports, snapshot: await liveSnapshot(), work: join(dir, "adopted-dry"), decidedBy: "operator", store: "local", mode: "dry-run", now, log: (l) => lines.push(l) });
+  assert.equal(dry.pending, 1);
+  const listed = lines.join("\n");
+  assert.ok(listed.includes(REVIEWED_NAME) && !listed.includes("先に届いた方の名称"), listed);
+  await assert.rejects(runReportsPublish({ reports, snapshot: await liveSnapshot(), work: join(dir, "lift-mixed"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now,
+    log: () => {}, lifts: [{ spotId: "sp_x", operationId: "hold-xxxx", basis: "heldInError" }] }), /--lift runs only with --holds-only/);
 });

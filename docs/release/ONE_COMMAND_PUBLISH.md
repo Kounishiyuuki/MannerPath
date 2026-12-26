@@ -47,7 +47,9 @@ writing anything.
 
 Add `--hold <spotId>:<inaccurate|rightsInfringement|personalInformation|other>:<operationId>` or
 `--lift <spotId>:<operationId of the hold>:<correctedAndReviewed|heldInError>` to an `--apply` run. For an urgent
-removal, add `--holds-only --expect-added 0`: no accepted report is published, so the queue cannot block the hold. The hold runs on the rebuilt database, and the check step confirms the
+removal, add `--holds-only --expect-added 0`: no accepted report is published, so the queue cannot block the hold.
+`--lift` always needs `--holds-only`: the batch preview cannot see a held spot, so a lift never shares a run with new
+places. The rebuild still refuses a lifted spot within 25 m of a listed one. The hold runs on the rebuilt database, and the check step confirms the
 spot is gone and every other entry is unchanged. The spot leaves the map only at the GREEN import, so for urgent
 personal information, schedule the import right away.
 

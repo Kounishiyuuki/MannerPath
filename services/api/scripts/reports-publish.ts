@@ -133,6 +133,8 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
     refuse("--holds-only needs --apply, --expect-added 0 and at least one --hold, --lift or --scrub");
   }
   if ((o.scrub?.length ?? 0) > 0 && !o.holdsOnly) refuse("--scrub runs only with --holds-only (no publication in the same run)");
+  // A lifted spot returns where the batch preview cannot see it (held spots are not listed): never in the same run.
+  if ((o.lifts?.length ?? 0) > 0 && !o.holdsOnly) refuse("--lift runs only with --holds-only (no publication in the same run)");
   const request = { store: o.store, holdsOnly: o.holdsOnly ?? false, scrub: o.scrub ?? [], decidedBy: o.decidedBy, expectAdded: o.expectAdded ?? null, holds: o.holds ?? [], lifts: o.lifts ?? [] };
   let audit: PublishAudit = { version: "reports-publish.v1", mode: o.mode, snapshotSha256, request, steps: {} };
   if (existsSync(auditPath)) {
@@ -197,9 +199,12 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
         const place = r.review_id ?? `report:${r.report_id}`;
         if (seen.has(place)) { if (rows.some((x) => (x.review_id ?? `report:${x.report_id}`) === place)) rows.push(r); continue; }
         seen.add(place);
-        const corrected = await effectiveCorrection(o.reports, r.report_id);
+        // What the export will publish: a review's adopted report (location_report_id), else the report itself.
+        const adopted = r.review_id === null ? r.report_id
+          : (await o.reports.prepare("SELECT location_report_id FROM report_reviews WHERE review_id = ?").bind(r.review_id).first<{ location_report_id: string | null }>())?.location_report_id ?? r.report_id;
+        const corrected = await effectiveCorrection(o.reports, adopted);
         const proposed = await o.reports.prepare("SELECT proposed_latitude AS latitude, proposed_longitude AS longitude FROM reports WHERE report_id = ?")
-          .bind(r.report_id).first<{ latitude: number | null; longitude: number | null }>();
+          .bind(adopted).first<{ latitude: number | null; longitude: number | null }>();
         const pin = corrected?.latitude != null ? { latitude: corrected.latitude, longitude: corrected.longitude! } : proposed?.latitude != null ? { latitude: proposed.latitude, longitude: proposed.longitude! } : null;
         const name = corrected?.displayName ?? "(no reviewed name)";
         const where = pin ? `${pin.latitude.toFixed(5)},${pin.longitude.toFixed(5)}` : "(no pin)";
