@@ -45,6 +45,12 @@ export async function holdCommunitySpot(
     if (scrubbed.hold_operation_id === opts.operationId && scrubbed.hold_reason === opts.reason) return { status: "alreadyApplied", spotId: opts.spotId };
     throw new OperatorHoldError(`operator hold: ${opts.spotId} was scrubbed and stays held (operation ${scrubbed.hold_operation_id})`);
   }
+  // A scrubbed spot's operation IDs (active and lifted) live only in its archive row; they stay used for every spot.
+  const usedByScrubbed = await db.prepare(
+    `SELECT spot_id FROM community_publication_archive WHERE scrubbed_at IS NOT NULL AND (hold_operation_id = ?1
+       OR EXISTS (SELECT 1 FROM json_each(hold_history_json) h WHERE json_extract(h.value, '$.operationId') = ?1))`,
+  ).bind(opts.operationId).first<{ spot_id: string }>();
+  if (usedByScrubbed) throw new OperatorHoldError(`operator hold: operation ${opts.operationId} was used on ${usedByScrubbed.spot_id}; use a new operation id`);
   const previous = await db.prepare("SELECT spot_id, reason FROM operator_spot_holds WHERE operation_id = ?")
     .bind(opts.operationId).first<{ spot_id: string; reason: string }>();
   if (previous) {
