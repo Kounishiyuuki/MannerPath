@@ -331,6 +331,7 @@ test("a spot held for personal information is scrubbed: no listing content survi
   assert.equal(rows(p4, "SELECT count(*) AS n FROM community_publication_archive WHERE scrubbed_at IS NOT NULL")[0].n, 1);
   assert.equal((await entries(p4)).has(spotId), false);
   assert.throws(() => { const db = new DatabaseSync(p4); try { db.exec("UPDATE community_publication_archive SET hold_operation_id = NULL, hold_reason = NULL, held_by = NULL, held_at = NULL"); } finally { db.close(); } });
+});
 
 test("reports:publish: dry run, then apply with the dry-run count, resume after a stop, and refusals that write nothing", async () => {
   const { runReportsPublish } = await import("../scripts/reports-publish.ts");
@@ -341,7 +342,9 @@ test("reports:publish: dry run, then apply with the dry-run count, resume after 
   const quiet = () => {};
   const reviewsBefore = () => (reports.raw.prepare("SELECT count(*) AS n FROM report_reviews").get() as { n: number }).n;
 
-  const dry = await runReportsPublish({ reports, snapshot, work: join(dir, "pub-dry"), decidedBy: "operator", store: "local", mode: "dry-run", now, log: quiet });
+  const lines: string[] = [];
+  const dry = await runReportsPublish({ reports, snapshot, work: join(dir, "pub-dry"), decidedBy: "operator", store: "local", mode: "dry-run", now, log: (l) => lines.push(l) });
+  assert.ok(lines.some((l) => l.includes("  publish    ") && l.includes(REVIEWED_NAME)), "the dry run lists what it would publish");
   assert.equal(dry.pending, 1);
   assert.deepEqual(Object.keys(dry.steps), ["preflight", "pending", "rebuild", "bundle", "check", "plan"]);
   assert.equal(reviewsBefore(), 0, "a dry run writes nothing to REPORTS_DB");
@@ -385,6 +388,16 @@ test("reports:publish: dry run, then apply with the dry-run count, resume after 
   assert.equal(held.steps.check!.newlyHeld, 1);
   assert.equal(held.steps.check!.newPlaces, 0);
   assert.equal(reviewsBefore(), reviewsBeforeHold, "a holds-only run writes no review");
+
+  // The next run scrubs it: the rehearsal GREEN keeps the row, not the content.
+  const heldGreen = join(dir, "pub-green-held.sqlite");
+  { const g = new DatabaseSync(join(dir, "pub-hold", "green-rehearsal.sqlite"), { readOnly: true }); g.exec(`VACUUM INTO '${heldGreen}'`); g.close(); }
+  await assert.rejects(runReportsPublish({ reports, snapshot: heldGreen, work: join(dir, "pub-scrub-bad"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 0, now,
+    log: quiet, scrub: [spotId] }), /only with --holds-only/);
+  const scrubbed = await runReportsPublish({ reports, snapshot: heldGreen, work: join(dir, "pub-scrub"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 0, now,
+    log: quiet, holdsOnly: true, scrub: [spotId] });
+  assert.deepEqual(scrubbed.steps.rebuild!.scrubbedSpotIds, [spotId]);
+  assert.deepEqual(rows(join(dir, "pub-scrub", "green-rehearsal.sqlite"), "SELECT artifact_json FROM community_publication_archive WHERE spot_id = '" + spotId + "'"), [{ artifact_json: null }]);
   assert.equal((await entries(join(dir, "pub-hold", "green-rehearsal.sqlite"))).has(spotId), false);
 
   // The same work directory against another report store is refused.
@@ -424,4 +437,25 @@ test("reports:publish leaves a duplicate place out before writing anything, and 
   const applied = await runReportsPublish({ reports, snapshot, work: join(dir, "dup-apply"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: () => {} });
   assert.equal(applied.steps.check!.newPlaces, 1);
   assert.equal((reports.raw.prepare("SELECT count(*) AS n FROM report_reviews").get() as { n: number }).n, 1, "the left-out place was not exported");
+});
+
+test("reports:publish dry run names a place the proposal would refuse, and apply leaves it out with nothing written", async () => {
+  const { runReportsPublish } = await import("../scripts/reports-publish.ts");
+  const reports = reportsD1();
+  await acceptedReport(reports, PIN, REVIEWED, REVIEWED_NAME);
+  const odd = await acceptedReport(reports, { latitude: 38.3, longitude: 140.95 }, { latitude: 38.30001, longitude: 140.95001 }, "仙台 種類不明");
+  // What an unknown spot type looks like after acceptance: the reviewed classification left unknown.
+  for (const { name } of reports.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'report_corrections'").all() as { name: string }[]) {
+    reports.raw.exec(`DROP TRIGGER ${name}`);
+  }
+  reports.raw.prepare("UPDATE report_corrections SET claim_spot_type = 'unknown' WHERE report_id = ?").run(odd);
+  const snapshot = await liveSnapshot();
+  const now = new Date("2026-11-12T00:00:00Z");
+  const lines: string[] = [];
+  const dry = await runReportsPublish({ reports, snapshot, work: join(dir, "odd-dry"), decidedBy: "operator", store: "local", mode: "dry-run", now, log: (l) => lines.push(l) });
+  assert.deepEqual([dry.pending, dry.refusedByProposal], [1, 1]);
+  assert.ok(lines.some((l) => l.includes("left out") && l.includes(odd)), lines.join("\n"));
+  const applied = await runReportsPublish({ reports, snapshot, work: join(dir, "odd-apply"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: () => {} });
+  assert.equal(applied.steps.check!.newPlaces, 1);
+  assert.equal((reports.raw.prepare("SELECT reconciliation_state AS s FROM report_moderation WHERE report_id = ?").get(odd) as { s: string }).s, "notQueued", "the refused place was not touched");
 });

@@ -29,6 +29,20 @@ plan (prepare-import, verify-import-plan).
 It ends by printing the bundle and plan digests. **The GREEN import and switch are not part of the command.** They
 stay the separate maintainer step in `ID_PRESERVING_PROMOTION_RUNBOOK.md`, using those digests.
 
+## What the dry run shows
+
+The terminal lists every accepted place in the batch (at most 50 reports) with its fate:
+
+- `publish`: it passes the proposal checks, read only, and is not within 25 m of a listed spot or of another place
+  in the batch.
+- `left out`: it fails one of those. The reason is printed: within 25 m, or the proposal check's message (for
+  example an unknown spot type). Nothing of it is written. Fix it in the admin tool, or reject it.
+
+`audit.json` keeps only the counts (`pending`, `skippedDuplicates`, `refusedByProposal`, `remaining`), never the
+list. `--apply` builds the list again from the live queue and publishes only what it lists. Places accepted after the
+dry run, or changed since, are therefore re-checked. If the count differs from `--expect-added`, the run stops before
+writing anything.
+
 ## Hold or lift a published place (report terms §8)
 
 Add `--hold <spotId>:<inaccurate|rightsInfringement|personalInformation|other>:<operationId>` or
@@ -36,6 +50,16 @@ Add `--hold <spotId>:<inaccurate|rightsInfringement|personalInformation|other>:<
 removal, add `--holds-only --expect-added 0`: no accepted report is published, so the queue cannot block the hold. The hold runs on the rebuilt database, and the check step confirms the
 spot is gone and every other entry is unchanged. The spot leaves the map only at the GREEN import, so for urgent
 personal information, schedule the import right away.
+
+## Personal information: hold, then scrub
+
+1. Hold first (urgent; it leaves the map at the GREEN import): `--apply --holds-only --expect-added 0 --hold <spotId>:personalInformation:<operationId>`.
+2. Next run, on a snapshot taken after that import: `--apply --holds-only --expect-added 0 --scrub <spotId>`. The
+   archived name, pin, claims and report IDs are removed. The spot ID, the digests and the hold stay, and the spot
+   can never be lifted. A corrected place comes back as a new report and review.
+3. Run `reports:moderate -- redact-report <reportId> <reportId>` for its reports (early 90-day minimization).
+4. Handle the old copies as ADR-0025 "Personal information" lists them: the previous GREEN, Time Travel, old
+   snapshots, bundles and work directories.
 
 ## Failure and re-run
 
@@ -52,8 +76,5 @@ personal information, schedule the import right away.
 
 - An accepted place within 25 m of a listed spot, or of another place in the batch, is left out before anything is
   written, and counted as `skippedDuplicates`. The operator decides it (reject, or merge as a confirmation).
-- The dry-run count does not run the proposal checks. An accepted report the proposal refuses (for example an unknown
-  spot type) is counted, and `--apply` then stops at the count check, with that report already queued. Fix it in the
-  admin tool and run again with a new `--work`.
 - Effects, absences and evidence upgrades on community spots are not replayed. No snapshot has them yet. If one does,
   the changed entry no longer matches, and the rebuild is expected to refuse; this is not tested.

@@ -37,6 +37,7 @@ import { readPublishedTiles } from "../src/tiles/parts.ts";
 import { applyMigration, migrationFiles, SqliteD1 } from "../test/support/sqlite-d1.ts";
 import { DUPLICATE_RADIUS_M, buildIdPreservingInput } from "./promotion-id-preserving.ts";
 import { effectiveCorrection } from "../src/reports/corrections.ts";
+import { checkNewSpotProposal } from "../src/reports/review.ts";
 import { distanceMetres } from "../src/pipeline/cross-source.ts";
 import { applyPromotionV4 } from "./promotion-v4-apply.ts";
 import { exportPromotionV4 } from "./promotion-v4-export.ts";
@@ -57,12 +58,14 @@ export interface PublishAudit {
   version: "reports-publish.v1";
   mode: "dry-run" | "apply";
   snapshotSha256: string;
-  request: { store: string; holdsOnly: boolean; decidedBy: string; expectAdded: number | null; holds: unknown[]; lifts: unknown[] };
+  request: { store: string; holdsOnly: boolean; scrub: string[]; decidedBy: string; expectAdded: number | null; holds: unknown[]; lifts: unknown[] };
   pending?: number;
   /** Accepted places beyond this run's batch; the next snapshot after the import picks them up. */
   remaining?: number;
   /** Accepted places left out because they would duplicate a listed spot or another place of the batch. */
   skippedDuplicates?: number;
+  /** Accepted places the proposal checks would refuse (e.g. unknown spot type); left out, nothing written. */
+  refusedByProposal?: number;
   steps: Partial<Record<Step, { at: string; [k: string]: unknown }>>;
   failed?: { step: Step; at: string; error: string };
 }
@@ -79,6 +82,8 @@ export interface PublishOptions {
   /** Operator holds (report terms §8) and reviewed lifts of published community spots, run on the rebuilt database. */
   /** Run only the holds and lifts: no accepted report is published (an urgent removal never waits for the queue). */
   holdsOnly?: boolean;
+  /** ADR-0025 §PII: spots already held for personal information whose archived content this run removes. */
+  scrub?: string[];
   holds?: { spotId: string; reason: OperatorHoldReason; operationId: string }[];
   lifts?: { spotId: string; operationId: string; basis: OperatorLiftBasis }[];
   now: Date;
@@ -124,10 +129,11 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
   if (inside(realpathSync(o.work), repo)) refuse("the work directory must be outside the repository");
   const snapshotSha256 = await fileSha(o.snapshot);
   // What was asked: a resumed run must ask the same, or it would silently skip a new hold or a changed count.
-  if (o.holdsOnly && (o.mode !== "apply" || ((o.holds?.length ?? 0) + (o.lifts?.length ?? 0)) === 0 || o.expectAdded !== 0)) {
-    refuse("--holds-only needs --apply, --expect-added 0 and at least one --hold or --lift");
+  if (o.holdsOnly && (o.mode !== "apply" || ((o.holds?.length ?? 0) + (o.lifts?.length ?? 0) + (o.scrub?.length ?? 0)) === 0 || o.expectAdded !== 0)) {
+    refuse("--holds-only needs --apply, --expect-added 0 and at least one --hold, --lift or --scrub");
   }
-  const request = { store: o.store, holdsOnly: o.holdsOnly ?? false, decidedBy: o.decidedBy, expectAdded: o.expectAdded ?? null, holds: o.holds ?? [], lifts: o.lifts ?? [] };
+  if ((o.scrub?.length ?? 0) > 0 && !o.holdsOnly) refuse("--scrub runs only with --holds-only (no publication in the same run)");
+  const request = { store: o.store, holdsOnly: o.holdsOnly ?? false, scrub: o.scrub ?? [], decidedBy: o.decidedBy, expectAdded: o.expectAdded ?? null, holds: o.holds ?? [], lifts: o.lifts ?? [] };
   let audit: PublishAudit = { version: "reports-publish.v1", mode: o.mode, snapshotSha256, request, steps: {} };
   if (existsSync(auditPath)) {
     const previous = JSON.parse(readFileSync(auditPath, "utf8")) as PublishAudit;
@@ -184,7 +190,9 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
       const taken: { latitude: number; longitude: number }[] = [];
       const seen = new Set<string>();
       const rows: typeof candidates = [];
-      let duplicates = 0;
+      let duplicates = 0, refusedByProposal = 0;
+      // The terminal lists every place and its fate; the audit keeps only the counts (no report ID, name or pin).
+      const listing: string[] = [];
       for (const r of candidates) {
         const place = r.review_id ?? `report:${r.report_id}`;
         if (seen.has(place)) { if (rows.some((x) => (x.review_id ?? `report:${x.report_id}`) === place)) rows.push(r); continue; }
@@ -193,13 +201,25 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
         const proposed = await o.reports.prepare("SELECT proposed_latitude AS latitude, proposed_longitude AS longitude FROM reports WHERE report_id = ?")
           .bind(r.report_id).first<{ latitude: number | null; longitude: number | null }>();
         const pin = corrected?.latitude != null ? { latitude: corrected.latitude, longitude: corrected.longitude! } : proposed?.latitude != null ? { latitude: proposed.latitude, longitude: proposed.longitude! } : null;
-        if (pin && [...listed, ...taken].some((p) => distanceMetres(p, pin) < DUPLICATE_RADIUS_M)) { duplicates++; continue; }
+        const name = corrected?.displayName ?? "(no reviewed name)";
+        const where = pin ? `${pin.latitude.toFixed(5)},${pin.longitude.toFixed(5)}` : "(no pin)";
+        if (pin && [...listed, ...taken].some((p) => distanceMetres(p, pin) < DUPLICATE_RADIUS_M)) {
+          duplicates++; listing.push(`  left out   ${r.report_id}  ${name}  ${where}  within ${DUPLICATE_RADIUS_M} m of a listed spot or of another place in this batch`);
+          continue;
+        }
+        // An unreviewed report gets the same checks the proposal will run, read only, so no refusal comes after a write.
+        if (r.review_id === null) {
+          const refusal = await checkNewSpotProposal(o.reports, { reportIds: [r.report_id], locationReportId: r.report_id, tier: "communityReported", now: o.now });
+          if (refusal !== null) { refusedByProposal++; listing.push(`  left out   ${r.report_id}  ${name}  ${where}  ${refusal}`); continue; }
+        }
         if (pin) taken.push(pin);
+        listing.push(`  publish    ${r.report_id}  ${name}  ${where}`);
         rows.push(r);
       }
       batch = new Set(rows.map((r) => r.report_id));
       audit.skippedDuplicates = duplicates;
-      if (duplicates) log(`${duplicates} accepted place(s) are within ${DUPLICATE_RADIUS_M} m of a listed spot or of another place in this batch; left out for the operator to decide.`);
+      audit.refusedByProposal = refusedByProposal;
+      if (listing.length) log(["accepted places in this batch:", ...listing].join("\n"));
       const pending = places(rows);
       const all = o.holdsOnly ? 0 : places(await acceptedNewSpots(o.reports, new SqliteD1(snap), 1000));
       audit.pending = pending;
@@ -215,6 +235,7 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
   await run("rebuild", async () => {
     if (o.mode === "apply" && o.confirm && !(await o.confirm(pending))) refuse("not confirmed; nothing was written");
     const report = await buildIdPreservingInput(o.snapshot, files.input, [], {
+      ...((o.scrub?.length ?? 0) > 0 ? { scrub: { spotIds: o.scrub!, scrubbedBy: o.decidedBy } } : {}),
       now: o.now.toISOString().slice(0, 19) + "Z",
       community: async (db) => {
         if (o.mode === "dry-run") return { added: [], held: [], lifted: [] };
@@ -236,7 +257,7 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
     });
     return { outputSha256: report.outputSha256, publishedSpots: report.publishedSpots, rebuiltCommunitySpots: report.rebuiltCommunitySpots,
       heldCommunitySpots: report.heldCommunitySpots.length, addedSpotIds: report.community?.added ?? [],
-      heldSpotIds: report.community?.held ?? [], liftedSpotIds: report.community?.lifted ?? [] };
+      heldSpotIds: report.community?.held ?? [], liftedSpotIds: report.community?.lifted ?? [], scrubbedSpotIds: report.scrubbedCommunitySpots };
   });
 
   await run("bundle", async () => {
@@ -301,13 +322,17 @@ export async function runReportsPublish(o: PublishOptions): Promise<PublishAudit
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const own = new Map<string, string | true>();
-  const holds: string[][] = [], lifts: string[][] = [];
+  const holds: string[][] = [], lifts: string[][] = [], scrub: string[] = [];
   const targetArgs: string[] = [];
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--dry-run" || a === "--apply" || a === "--holds-only") own.set(a.slice(2), true);
-    else if (a === "--hold" || a === "--lift") {
+    else if (a === "--scrub") {
+      const v = argv[++i];
+      if (!v || v.startsWith("--")) throw new Error("--scrub needs <spotId> (held for personalInformation)");
+      scrub.push(v);
+    } else if (a === "--hold" || a === "--lift") {
       const v = argv[++i];
       if (!v || v.split(":").length !== 3) throw new Error(`${a} needs ${a === "--hold" ? "<spotId>:<reason>:<operationId>" : "<spotId>:<operationId of the hold>:<basis>"}`);
       (a === "--hold" ? holds : lifts).push(v.split(":"));
@@ -344,7 +369,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       decidedBy: String(own.get("decided-by")),
       store: parsed.target.kind === "remote" ? `${parsed.target.environment}:${parsed.target.databaseId}` : "local", mode: own.has("apply") ? "apply" : "dry-run",
       expectAdded: own.has("expect-added") ? Number(own.get("expect-added")) : undefined, now: new Date(), confirm: ask,
-      holdsOnly: own.has("holds-only"),
+      holdsOnly: own.has("holds-only"), scrub,
       holds: holds.map(([spotId, reason, operationId]) => ({ spotId, reason: reason as OperatorHoldReason, operationId })),
       lifts: lifts.map(([spotId, operationId, basis]) => ({ spotId, operationId, basis: basis as OperatorLiftBasis })),
     });
