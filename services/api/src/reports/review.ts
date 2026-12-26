@@ -258,7 +258,8 @@ export async function checkNewSpotProposal(db: Db, input: Omit<NewSpotReviewInpu
   try {
     const reportIds = sortedUnique(input.reportIds);
     if (!reportIds.includes(input.locationReportId)) return "review: the adopted location must be one of the review's reports";
-    const rows = await readPremises(db, reportIds);
+    // publish-accepted queues an accepted report right before proposing it, so notQueued counts as queued here.
+    const rows = (await readPremises(db, reportIds)).map((r) => (r.reconciliation_state === "notQueued" ? { ...r, reconciliation_state: "queued" } : r));
     assertCommon(rows, isoSeconds(input.now), null);
     assertNewSpot(rows, input.tier ?? "communityVerified");
     await assertNewSpotEvidence(db, rows, input.now);
