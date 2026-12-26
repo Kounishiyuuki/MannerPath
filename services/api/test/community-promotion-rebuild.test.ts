@@ -6,7 +6,7 @@
 // SYNTHETIC only: local SQLite files standing in for production GREENs. Nothing remote.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -22,7 +22,7 @@ import { archiveAppliedApplication } from "../src/pipeline/community-archive.ts"
 import { importCommunityArtifact } from "../src/pipeline/community-artifact.ts";
 import { applyCommunityApplication } from "../src/pipeline/community-reconciliation.ts";
 import { setReconciliationState } from "../src/reports/moderation.ts";
-import { exportReview, proposeNewSpotReview } from "../src/reports/review.ts";
+import { checkNewSpotProposal, exportReview, proposeNewSpotReview } from "../src/reports/review.ts";
 import { ingestRelease } from "../src/pipeline/ingest.ts";
 import { recordReviewedAnchors } from "../src/pipeline/area-anchor.ts";
 import { ensureReviewedSource } from "../src/pipeline/registry.ts";
@@ -77,11 +77,12 @@ function rows(path: string, sql: string): Record<string, unknown>[] {
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
 /** A new-place report through the admin path: independent check, operator correction, acceptance. */
-async function acceptedReport(reports: SqliteD1, pin: { latitude: number; longitude: number }, reviewed: { latitude: number; longitude: number }, name: string): Promise<string> {
+async function acceptedReport(reports: SqliteD1, pin: { latitude: number; longitude: number }, reviewed: { latitude: number; longitude: number }, name: string,
+  submitterHash = PRIVATE[3]): Promise<string> {
   const { reportId } = await createReport(reports, {
     schemaVersion: 1, type: "missing", installId: PRIVATE[2], proposedLocation: pin, note: PRIVATE[0],
     acceptedTermsVersion: CURRENT_REPORT_TERMS.version, claim: { spotType: "ashtray", accessType: "unknown", hostName: PRIVATE[1] },
-  } as any, { now: RECEIVED, attestationStatus: "verified", submitterHash: PRIVATE[3] });
+  } as any, { now: RECEIVED, attestationStatus: "verified", submitterHash });
   const version = async () => (await getAdminReport(reports, reportId, DECIDED)).version;
   await recordIndependentEvidence(reports, { reportId, basis: "officialSource", sourceUrl: "https://www.city.sendai.jp/", checkedOn: "2026-11-11",
     expectedVersion: await version(), operationId: crypto.randomUUID(), decidedBy: "operator", placeConfirmed: true }, DECIDED);
@@ -338,4 +339,174 @@ test("a spot held for personal information is scrubbed: no listing content survi
   assert.equal(rows(p4, "SELECT count(*) AS n FROM community_publication_archive WHERE scrubbed_at IS NOT NULL")[0].n, 1);
   assert.equal((await entries(p4)).has(spotId), false);
   assert.throws(() => { const db = new DatabaseSync(p4); try { db.exec("UPDATE community_publication_archive SET hold_operation_id = NULL, hold_reason = NULL, held_by = NULL, held_at = NULL"); } finally { db.close(); } });
+});
+
+test("reports:publish: dry run, then apply with the dry-run count, resume after a stop, and refusals that write nothing", async () => {
+  const { runReportsPublish } = await import("../scripts/reports-publish.ts");
+  const reports = reportsD1();
+  await acceptedReport(reports, PIN, REVIEWED, REVIEWED_NAME);
+  const snapshot = await liveSnapshot();
+  const now = new Date("2026-11-12T00:00:00Z");
+  const quiet = () => {};
+  const reviewsBefore = () => (reports.raw.prepare("SELECT count(*) AS n FROM report_reviews").get() as { n: number }).n;
+
+  const lines: string[] = [];
+  const dry = await runReportsPublish({ reports, snapshot, work: join(dir, "pub-dry"), decidedBy: "operator", store: "local", mode: "dry-run", now, log: (l) => lines.push(l) });
+  assert.ok(lines.some((l) => l.includes("  publish    ") && l.includes(REVIEWED_NAME)), "the dry run lists what it would publish");
+  assert.equal(dry.pending, 1);
+  assert.deepEqual(Object.keys(dry.steps), ["preflight", "pending", "rebuild", "bundle", "check", "plan"]);
+  assert.equal(reviewsBefore(), 0, "a dry run writes nothing to REPORTS_DB");
+
+  await assert.rejects(runReportsPublish({ reports, snapshot, work: join(dir, "pub-wrong"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 2, now, log: quiet }),
+    /1 accepted place\(s\) are pending now, but --expect-added is 2/);
+  assert.equal(reviewsBefore(), 0);
+  await assert.rejects(runReportsPublish({ reports, snapshot, work: join(dir, "pub-no"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: quiet,
+    confirm: async () => false }), /not confirmed/);
+  assert.equal(reviewsBefore(), 0, "an unconfirmed run writes nothing");
+  await assert.rejects(runReportsPublish({ reports, snapshot, work: new URL("../tmp-publish", import.meta.url).pathname, decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: quiet }),
+    /outside the repository/);
+
+  // A run that stops after the rebuild (here: the bundle step fails on a missing directory) resumes and finishes.
+  const work = join(dir, "pub-apply");
+  const audit = await runReportsPublish({ reports, snapshot, work, decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: quiet });
+  const [spotId] = audit.steps.rebuild!.addedSpotIds as string[];
+  assert.equal(audit.steps.check!.newPlaces, 1);
+  assert.equal(JSON.parse((await entries(join(work, "green-rehearsal.sqlite"))).get(spotId)!).spot.name, REVIEWED_NAME);
+  const text = readFileSync(join(work, "audit.json"), "utf8");
+  for (const needle of [...PRIVATE, ...(reports.raw.prepare("SELECT report_id FROM reports").all() as { report_id: string }[]).map((r) => r.report_id)]) {
+    assert.equal(text.includes(needle), false, `the audit carries ${needle}`);
+  }
+
+  const saved = JSON.parse(text);
+  delete saved.steps.plan; delete saved.steps.check;
+  writeFileSync(join(work, "audit.json"), JSON.stringify(saved));
+  const resumed = await runReportsPublish({ reports, snapshot, work, decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: quiet });
+  assert.deepEqual(resumed.steps.rebuild!.addedSpotIds, [spotId], "the rebuild is never repeated: the same new ID");
+  assert.equal(resumed.steps.bundle!.wholeBundleSha256, audit.steps.bundle!.wholeBundleSha256);
+  assert.ok(resumed.steps.plan);
+
+  // A hold through the command, on a snapshot that lists the new place: gone from the rehearsal, others unchanged.
+  const listedGreen = join(dir, "pub-green-listed.sqlite");
+  { const g = new DatabaseSync(join(work, "green-rehearsal.sqlite"), { readOnly: true }); g.exec(`VACUUM INTO '${listedGreen}'`); g.close(); }
+  // An unrelated accepted report waits in the queue; --holds-only removes the listing without publishing it.
+  await acceptedReport(reports, { latitude: 38.27, longitude: 140.9 }, { latitude: 38.27001, longitude: 140.90001 }, "仙台 別の喫煙所");
+  const reviewsBeforeHold = reviewsBefore();
+  const held = await runReportsPublish({ reports, snapshot: listedGreen, work: join(dir, "pub-hold"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 0, now,
+    log: quiet, holdsOnly: true, holds: [{ spotId, reason: "personalInformation", operationId: "hold-pub-0001" }] });
+  assert.equal(held.steps.check!.newlyHeld, 1);
+  assert.equal(held.steps.check!.newPlaces, 0);
+  assert.equal(reviewsBefore(), reviewsBeforeHold, "a holds-only run writes no review");
+
+  // The next run scrubs it: the rehearsal GREEN keeps the row, not the content.
+  const heldGreen = join(dir, "pub-green-held.sqlite");
+  { const g = new DatabaseSync(join(dir, "pub-hold", "green-rehearsal.sqlite"), { readOnly: true }); g.exec(`VACUUM INTO '${heldGreen}'`); g.close(); }
+  await assert.rejects(runReportsPublish({ reports, snapshot: heldGreen, work: join(dir, "pub-scrub-bad"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 0, now,
+    log: quiet, scrub: [spotId] }), /only with --holds-only/);
+  const scrubbed = await runReportsPublish({ reports, snapshot: heldGreen, work: join(dir, "pub-scrub"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 0, now,
+    log: quiet, holdsOnly: true, scrub: [spotId] });
+  assert.deepEqual(scrubbed.steps.rebuild!.scrubbedSpotIds, [spotId]);
+  assert.deepEqual(rows(join(dir, "pub-scrub", "green-rehearsal.sqlite"), "SELECT artifact_json FROM community_publication_archive WHERE spot_id = '" + spotId + "'"), [{ artifact_json: null }]);
+  assert.equal((await entries(join(dir, "pub-hold", "green-rehearsal.sqlite"))).has(spotId), false);
+
+  // The same work directory against another report store is refused.
+  await assert.rejects(runReportsPublish({ reports, snapshot, work, decidedBy: "operator", store: "production:x", mode: "apply", expectAdded: 1, now, log: quiet }), /other options/);
+  // A resumed run asking for something else (here a hold) is refused rather than skipping the request.
+  await assert.rejects(runReportsPublish({ reports, snapshot, work, decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: quiet,
+    holds: [{ spotId, reason: "other", operationId: "hold-pub-late" }] }), /other options/);
+  // A plan altered after it was recorded is refused, not reported ready.
+  const planFile = readdirSync(join(work, "plan")).find((f) => f.endsWith(".json"))!;
+  const original = readFileSync(join(work, "plan", planFile));
+  writeFileSync(join(work, "plan", planFile), original.toString().replace(/"/, '"x'));
+  await assert.rejects(runReportsPublish({ reports, snapshot, work, decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: quiet }));
+  writeFileSync(join(work, "plan", planFile), original);
+  // A directory the command did not create is never used (nothing in it is deleted).
+  const foreign = join(dir, "pub-foreign");
+  mkdirSync(join(foreign, "bundle"), { recursive: true });
+  writeFileSync(join(foreign, "bundle", "keep.txt"), "mine");
+  await assert.rejects(runReportsPublish({ reports, snapshot, work: foreign, decidedBy: "operator", store: "local", mode: "dry-run", now, log: quiet }), /new or empty/);
+  assert.equal(readFileSync(join(foreign, "bundle", "keep.txt"), "utf8"), "mine");
+
+  // A rebuilt input that changed after it was recorded is refused before use.
+  const input = new DatabaseSync(join(work, "input.sqlite"));
+  input.exec("CREATE TABLE tamper (x)");
+  input.close();
+  await assert.rejects(runReportsPublish({ reports, snapshot, work, decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: quiet }), /changed or disappeared/);
+});
+
+test("reports:publish leaves a duplicate place out before writing anything, and publishes the rest", async () => {
+  const { runReportsPublish } = await import("../scripts/reports-publish.ts");
+  const reports = reportsD1();
+  await acceptedReport(reports, PIN, REVIEWED, REVIEWED_NAME);
+  await acceptedReport(reports, PIN, { latitude: REVIEWED.latitude + 0.00005, longitude: REVIEWED.longitude }, "仙台駅東口 喫煙所");
+  const snapshot = await liveSnapshot();
+  const now = new Date("2026-11-12T00:00:00Z");
+  const dry = await runReportsPublish({ reports, snapshot, work: join(dir, "dup-dry"), decidedBy: "operator", store: "local", mode: "dry-run", now, log: () => {} });
+  assert.deepEqual([dry.pending, dry.skippedDuplicates], [1, 1]);
+  const applied = await runReportsPublish({ reports, snapshot, work: join(dir, "dup-apply"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: () => {} });
+  assert.equal(applied.steps.check!.newPlaces, 1);
+  assert.equal((reports.raw.prepare("SELECT count(*) AS n FROM report_reviews").get() as { n: number }).n, 1, "the left-out place was not exported");
+});
+
+test("reports:publish dry run names a place the proposal would refuse, and apply leaves it out with nothing written", async () => {
+  const { runReportsPublish } = await import("../scripts/reports-publish.ts");
+  const reports = reportsD1();
+  await acceptedReport(reports, PIN, REVIEWED, REVIEWED_NAME);
+  const odd = await acceptedReport(reports, { latitude: 38.3, longitude: 140.95 }, { latitude: 38.30001, longitude: 140.95001 }, "仙台 種類不明");
+  // What an unknown spot type looks like after acceptance: the reviewed classification left unknown.
+  for (const { name } of reports.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'report_corrections'").all() as { name: string }[]) {
+    reports.raw.exec(`DROP TRIGGER ${name}`);
+  }
+  reports.raw.prepare("UPDATE report_corrections SET claim_spot_type = 'unknown' WHERE report_id = ?").run(odd);
+  const snapshot = await liveSnapshot();
+  const now = new Date("2026-11-12T00:00:00Z");
+  const lines: string[] = [];
+  const dry = await runReportsPublish({ reports, snapshot, work: join(dir, "odd-dry"), decidedBy: "operator", store: "local", mode: "dry-run", now, log: (l) => lines.push(l) });
+  assert.deepEqual([dry.pending, dry.refusedByProposal], [1, 1]);
+  assert.ok(lines.some((l) => l.includes("left out") && l.includes(odd)), lines.join("\n"));
+  const applied = await runReportsPublish({ reports, snapshot, work: join(dir, "odd-apply"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now, log: () => {} });
+  assert.equal(applied.steps.check!.newPlaces, 1);
+  assert.equal((reports.raw.prepare("SELECT reconciliation_state AS s FROM report_moderation WHERE report_id = ?").get(odd) as { s: string }).s, "notQueued", "the refused place was not touched");
+});
+
+test("reports:publish previews a multi-report review at its adopted report, and never lifts alongside new places", async () => {
+  const { runReportsPublish } = await import("../scripts/reports-publish.ts");
+  const reports = reportsD1();
+  const first = await acceptedReport(reports, PIN, REVIEWED, "先に届いた方の名称");
+  const second = await acceptedReport(reports, { latitude: PIN.latitude + 0.0001, longitude: PIN.longitude }, { latitude: REVIEWED.latitude + 0.0001, longitude: REVIEWED.longitude }, REVIEWED_NAME, "e".repeat(64));
+  const now = new Date("2026-11-12T00:00:00Z");
+  for (const id of [first, second]) await setReconciliationState(reports, id, "queued", now);
+  // Two reporters, one place: the operator adopts the later report's pin and name.
+  await proposeNewSpotReview(reports, { reportIds: [first, second], locationReportId: second, decidedBy: "operator", now, tier: "communityVerified" });
+  const lines: string[] = [];
+  const dry = await runReportsPublish({ reports, snapshot: await liveSnapshot(), work: join(dir, "adopted-dry"), decidedBy: "operator", store: "local", mode: "dry-run", now, log: (l) => lines.push(l) });
+  assert.equal(dry.pending, 1);
+  const listed = lines.join("\n");
+  assert.ok(listed.includes(REVIEWED_NAME) && !listed.includes("先に届いた方の名称"), listed);
+  await assert.rejects(runReportsPublish({ reports, snapshot: await liveSnapshot(), work: join(dir, "lift-mixed"), decidedBy: "operator", store: "local", mode: "apply", expectAdded: 1, now,
+    log: () => {}, lifts: [{ spotId: "sp_x", operationId: "hold-xxxx", basis: "heldInError" }] }), /--lift runs only with --holds-only/);
+});
+
+test("a report on its minimization deadline day is refused before export, as the canonical apply would refuse it", async () => {
+  const reports = reportsD1();
+  const reportId = await acceptedReport(reports, PIN, REVIEWED, REVIEWED_NAME);
+  const { minimize_after } = reports.raw.prepare("SELECT minimize_after FROM reports WHERE report_id = ?").get(reportId) as { minimize_after: string };
+  // Earlier the same UTC day than the deadline instant: the timestamp check alone would accept it.
+  const sameDay = new Date(`${minimize_after.slice(0, 10)}T00:00:01Z`);
+  assert.ok(sameDay.toISOString() < minimize_after);
+  const input = { reportIds: [reportId], locationReportId: reportId, tier: "communityReported" as const };
+  assert.match(String(await checkNewSpotProposal(reports, { ...input, now: sameDay })), /minimization deadline today/);
+  assert.equal(await checkNewSpotProposal(reports, { ...input, now: new Date("2026-11-12T00:00:00Z") }), null);
+});
+
+test("publish-accepted refuses a confirmed report whose review changed after the preview", async () => {
+  const reports = reportsD1();
+  const reportId = await acceptedReport(reports, PIN, REVIEWED, REVIEWED_NAME);
+  const now = new Date("2026-11-12T00:00:00Z");
+  await setReconciliationState(reports, reportId, "queued", now);
+  // The preview saw no review; another operator proposes one before the write.
+  await proposeNewSpotReview(reports, { reportIds: [reportId], locationReportId: reportId, decidedBy: "operator", now, tier: "communityReported" });
+  const db = new SqliteD1(migratedSqlite());
+  const out = await publishAcceptedNewSpots(reports, db, { decidedBy: "operator", now, onlyReportIds: new Map([[reportId, null]]) });
+  assert.deepEqual(out.map((o) => [o.status, o.status === "refused" && o.step]), [["refused", "confirm"]]);
+  assert.equal((reports.raw.prepare("SELECT state FROM report_reviews").get() as { state: string }).state, "proposed", "nothing was exported");
 });

@@ -261,6 +261,10 @@ export async function checkNewSpotProposal(db: Db, input: Omit<NewSpotReviewInpu
     // publish-accepted queues an accepted report right before proposing it, so notQueued counts as queued here.
     const rows = (await readPremises(db, reportIds)).map((r) => (r.reconciliation_state === "notQueued" ? { ...r, reconciliation_state: "queued" } : r));
     assertCommon(rows, isoSeconds(input.now), null);
+    // The canonical apply uses evidence only on days before its deadline day (community-reconciliation `usable`).
+    const day = isoSeconds(input.now).slice(0, 10);
+    const lastDay = rows.find((r) => !(day < r.minimize_after.slice(0, 10)));
+    if (lastDay) return `review: report ${lastDay.report_id} reaches its minimization deadline today and can no longer back a published place`;
     assertNewSpot(rows, input.tier ?? "communityVerified");
     await assertNewSpotEvidence(db, rows, input.now);
     return null;

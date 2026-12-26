@@ -18,7 +18,7 @@ import { CommunityReconciliationError, applyCommunityApplication } from "./commu
 
 export type PublishOutcome =
   | { reportId: string; status: "applied" | "alreadyApplied"; reviewId: string; artifactSha256: string; spotId?: string }
-  | { reportId: string; status: "refused"; step: "queue" | "propose" | "export" | "import" | "apply" | "archive"; reason: string };
+  | { reportId: string; status: "refused"; step: "confirm" | "queue" | "propose" | "export" | "import" | "apply" | "archive"; reason: string };
 
 export interface PublishOptions {
   decidedBy: string;
@@ -26,6 +26,9 @@ export interface PublishOptions {
   /** Receives each sealed artifact so the operator keeps the exact bytes that crossed (as `export` does). */
   keepArtifact?: (sha256: string, bytes: Uint8Array) => void;
   limit?: number;
+  /** Only these reports, when given: the batch an operator confirmed; anything accepted later waits for the next run. */
+  /** The confirmed batch: report → the review it had at the preview (null: none yet). A report whose review changed since is refused. */
+  onlyReportIds?: ReadonlyMap<string, string | null>;
   newSpotId?: () => string;
 }
 
@@ -35,7 +38,7 @@ export interface PublishOptions {
  * published reports never crowd out new ones. An `applied` report store row whose canonical step did not complete
  * (a run stopped after export) is still listed and resumes.
  */
-async function acceptedNewSpots(reports: Db, data: Db, limit: number) {
+export async function acceptedNewSpots(reports: Db, data: Db, limit: number) {
   const { results } = await reports.prepare(
     `SELECT r.report_id, m.reconciliation_state,
             (SELECT v.review_id FROM report_review_evidence e JOIN report_reviews v ON v.review_id = e.review_id
@@ -67,6 +70,11 @@ export async function publishAcceptedNewSpots(reports: Db, data: Db, opts: Publi
   const out: PublishOutcome[] = [];
   for (const row of await acceptedNewSpots(reports, data, Math.min(Math.max(opts.limit ?? 50, 1), 200))) {
     const reportId = row.report_id;
+    if (opts.onlyReportIds && !opts.onlyReportIds.has(reportId)) continue;
+    if (opts.onlyReportIds && opts.onlyReportIds.get(reportId) !== row.review_id) {
+      out.push({ reportId, status: "refused", step: "confirm", reason: "its review changed after the preview; run the command again to see the current place" });
+      continue;
+    }
     if (row.reconciliation_state === "notQueued") {
       try { await setReconciliationState(reports, reportId, "queued", opts.now); }
       catch (e) { out.push({ reportId, status: "refused", step: "queue", reason: reason(e) }); continue; }
