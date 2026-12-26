@@ -64,7 +64,8 @@ artifact. Minimizing REPORTS_DB at 90 days does not affect the archive, because 
 | `artifact_json`, `artifact_sha256` | the sanitized artifact and its own `contentSha256` |
 | `release_content_sha256` | the community release it produced |
 | `applied_at` | when it was applied (the replay re-applies at that time) |
-| `hold_*` | the active operator hold, if any: operation ID, reason, operator, time |
+| `hold_*`, `hold_history_json` | the active operator hold, if any, and every lifted hold |
+| `scrubbed_at`, `scrubbed_by` | set when the content was removed for personal information (see below) |
 
 - Rows are never deleted. Only the hold columns change, and only through `spot-hold` / `spot-lift` in their own batch.
 - No column references `spots`, so a held spot's row survives a bundle that omits the spot.
@@ -119,6 +120,42 @@ the table.
 4. → hold → rebuild with another source (still held)
 5. → 90-day minimization → lift (the same entry is back)
 6. → corrupted archive (refused, no output)
+
+## Personal information found after publication (scrub)
+
+A normal hold keeps the archived listing so that a lift can republish it. A hold for personal information can go one
+step further, because the problem may be in the name, the pin or any attribute.
+
+**What the scrub does.** It runs only on a spot already held with reason `personalInformation`, during the next
+rebuild: `reports:publish --apply --holds-only --expect-added 0 --scrub <spotId>`.
+
+- The archive row loses `artifact_json`, so the name, pin, claims and report IDs are gone.
+- The spot, its community release and its records are not rebuilt, so none of them reaches the new GREEN.
+- The row keeps the IDs, both SHA-256 digests (the audit still proves which reviewed artifact it was), the hold, the
+  hold history, and `scrubbed_at` / `scrubbed_by`.
+- The row is frozen by a trigger. The hold cannot be lifted, and the review is never published again.
+
+**Why everything, not a chosen field.** While the spot is held, nothing of it is needed. Removing everything leaves no
+judgement call about which field was harmful. Republication goes through the existing correction path instead: the
+operator corrects the report in the admin tool, and the place comes back as a new review and a new spot ID once the
+problem is gone. The old ID stays reserved and is never reused.
+
+**REPORTS_DB.** Run `reports:moderate -- redact-report <reportId> <reportId>` (ADR-0024) for the reports behind the
+spot. That applies the 90-day minimization early.
+
+**Copies outside the live databases.** These copies are minimized in SQL, not erased, as report terms §6 and §8
+already say:
+
+| Copy | What to do |
+| --- | --- |
+| The previous GREEN (kept for rollback) | Delete it once the scrubbed GREEN is accepted and rollback is no longer needed (maintainer, Tier 3). |
+| D1 Time Travel of the live DB and REPORTS_DB | The history expires on its own (7 days on the Free plan). Do not restore a point before the scrub. If a restore is unavoidable, scrub again. |
+| Snapshots, bundles and work directories from earlier runs | Delete them (they are outside the repository by rule). |
+| Backups the operator made | Delete them, or keep them only under the same restriction. |
+
+**Terms and privacy policy.** Report terms §8 (individual non-publication, republication after correction) and §6
+("minimized in SQL, not erased from restore history") already cover this. The privacy policy's 90-day minimization
+and early minimization on request match it too. No text change is needed.
 
 ## Consequences
 

@@ -250,6 +250,25 @@ export async function proposeNewSpotReview(db: Db, input: NewSpotReviewInput): P
   return reviewId;
 }
 
+/**
+ * The checks proposeNewSpotReview runs, without writing: null when the proposal would be accepted, else the reason.
+ * Lets a dry run say which places would be refused, and why, before anything is written.
+ */
+export async function checkNewSpotProposal(db: Db, input: Omit<NewSpotReviewInput, "decidedBy" | "newReviewId">): Promise<string | null> {
+  try {
+    const reportIds = sortedUnique(input.reportIds);
+    if (!reportIds.includes(input.locationReportId)) return "review: the adopted location must be one of the review's reports";
+    const rows = await readPremises(db, reportIds);
+    assertCommon(rows, isoSeconds(input.now), null);
+    assertNewSpot(rows, input.tier ?? "communityVerified");
+    await assertNewSpotEvidence(db, rows, input.now);
+    return null;
+  } catch (e) {
+    if (e instanceof ReviewError) return e.message;
+    throw e;
+  }
+}
+
 export interface EffectReviewInput {
   reportIds: readonly string[];
   decidedBy: string;

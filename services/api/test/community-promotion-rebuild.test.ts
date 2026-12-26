@@ -286,3 +286,49 @@ test("a community release without its archive row is never exported", async () =
     await assert.rejects(exportPromotionV4(pipeline, join(dir, "unarchived-bundle"), { chunkBytes: 4_000_000 }), /no archive row/);
   } finally { pipeline.close(); }
 });
+
+test("a spot held for personal information is scrubbed: no listing content survives the rebuild, the ID and hold stay, no lift", async () => {
+  const reports = reportsD1();
+  const reportId = await acceptedReport(reports, PIN, REVIEWED, REVIEWED_NAME);
+  const now = "2026-11-12T00:00:00Z";
+  const p1 = join(dir, "pii-1.sqlite"), g1 = join(dir, "pii-g1.sqlite");
+  const r1 = await buildIdPreservingInput(await liveSnapshot(), p1, [], { now, community: async (db) => {
+    const out = await publishAcceptedNewSpots(reports, db, { decidedBy: "operator", now: new Date(now) });
+    return { added: out.flatMap((o) => (o.status === "applied" && o.spotId ? [o.spotId] : [])), held: [], lifted: [] };
+  } });
+  const [spotId] = r1.community!.added;
+  await promote(p1, g1);
+  const p2 = join(dir, "pii-2.sqlite"), g2 = join(dir, "pii-g2.sqlite");
+  await buildIdPreservingInput(g1, p2, [], { now: "2026-11-13T00:00:00Z", community: async (db) => {
+    await holdCommunitySpot(db, { spotId, reason: "personalInformation", heldBy: "operator", operationId: "hold-pii-0001", now: new Date("2026-11-13T00:00:00Z") });
+    return { added: [], held: [spotId], lifted: [] };
+  } });
+  await promote(p2, g2);
+
+  // The scrub refuses a spot not held for personal information.
+  await assert.rejects(buildIdPreservingInput(g1, join(dir, "pii-bad.sqlite"), [], { now: "2026-11-14T00:00:00Z", scrub: { spotIds: [spotId], scrubbedBy: "operator" } }),
+    /not held for personal information/);
+
+  const p3 = join(dir, "pii-3.sqlite"), g3 = join(dir, "pii-g3.sqlite");
+  const r3 = await buildIdPreservingInput(g2, p3, [], { now: "2026-11-14T00:00:00Z", scrub: { spotIds: [spotId], scrubbedBy: "operator" } });
+  assert.deepEqual(r3.scrubbedCommunitySpots, [spotId]);
+  const bundle3 = await promote(p3, g3);
+  for (const [what, text] of [["rebuilt input", readFileSync(p3).toString("latin1") + readFileSync(p3).toString("utf8")],
+    ["GREEN", readFileSync(g3).toString("latin1") + readFileSync(g3).toString("utf8")], ["bundle", bundle3]] as const) {
+    for (const needle of [REVIEWED_NAME, String(REVIEWED.latitude), reportId]) assert.equal(text.includes(needle), false, `${what} still carries ${needle}`);
+  }
+  const [row] = rows(g3, "SELECT spot_id, artifact_json, hold_operation_id, hold_reason, scrubbed_by FROM community_publication_archive");
+  assert.deepEqual(row, { spot_id: spotId, artifact_json: null, hold_operation_id: "hold-pii-0001", hold_reason: "personalInformation", scrubbed_by: "operator" });
+
+  // Later rebuilds keep the scrubbed row and the reserved ID; a lift is refused; the review is never published again.
+  const p4 = join(dir, "pii-4.sqlite");
+  await buildIdPreservingInput(g3, p4, [], { now: "2026-11-15T00:00:00Z", community: async (db) => {
+    await assert.rejects(liftCommunitySpotHold(db, { spotId, operationId: "hold-pii-0001", basis: "correctedAndReviewed", liftedBy: "operator", now: new Date("2026-11-15T00:00:00Z") }), /scrubbed/);
+    assert.equal((await holdCommunitySpot(db, { spotId, reason: "personalInformation", heldBy: "operator", operationId: "hold-pii-0001", now: new Date("2026-11-15T00:00:00Z") })).status, "alreadyApplied");
+    assert.deepEqual(await publishAcceptedNewSpots(reports, db, { decidedBy: "operator", now: new Date("2026-11-15T00:00:00Z") }), []);
+    return { added: [], held: [], lifted: [] };
+  } });
+  assert.equal(rows(p4, "SELECT count(*) AS n FROM community_publication_archive WHERE scrubbed_at IS NOT NULL")[0].n, 1);
+  assert.equal((await entries(p4)).has(spotId), false);
+  assert.throws(() => { const db = new DatabaseSync(p4); try { db.exec("UPDATE community_publication_archive SET hold_operation_id = NULL, hold_reason = NULL, held_by = NULL, held_at = NULL"); } finally { db.close(); } });
+});

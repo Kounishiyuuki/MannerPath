@@ -38,6 +38,13 @@ export async function holdCommunitySpot(
   if (!OPERATION_ID.test(opts.operationId)) throw new OperatorHoldError("operator hold: operationId must be 8-64 characters of [A-Za-z0-9_-] (e.g. a UUID)");
   if (!ACTOR.test(opts.heldBy)) throw new OperatorHoldError("operator hold: heldBy must be 1-64 characters");
 
+  // A scrubbed spot (ADR-0025) exists only as its archive row, frozen under its personal-information hold.
+  const scrubbed = await db.prepare("SELECT hold_operation_id, hold_reason FROM community_publication_archive WHERE spot_id = ? AND scrubbed_at IS NOT NULL")
+    .bind(opts.spotId).first<{ hold_operation_id: string; hold_reason: string }>();
+  if (scrubbed) {
+    if (scrubbed.hold_operation_id === opts.operationId && scrubbed.hold_reason === opts.reason) return { status: "alreadyApplied", spotId: opts.spotId };
+    throw new OperatorHoldError(`operator hold: ${opts.spotId} was scrubbed and stays held (operation ${scrubbed.hold_operation_id})`);
+  }
   const previous = await db.prepare("SELECT spot_id, reason FROM operator_spot_holds WHERE operation_id = ?")
     .bind(opts.operationId).first<{ spot_id: string; reason: string }>();
   if (previous) {
@@ -84,6 +91,9 @@ export async function liftCommunitySpotHold(
 ): Promise<{ status: "lifted"; spotId: string; publish: PublishReport } | { status: "alreadyLifted"; spotId: string }> {
   if (!OPERATOR_LIFT_BASES.includes(opts.basis)) throw new OperatorHoldError(`operator hold: unknown lift basis ${opts.basis} (${OPERATOR_LIFT_BASES.join("|")})`);
   if (!ACTOR.test(opts.liftedBy)) throw new OperatorHoldError("operator hold: liftedBy must be 1-64 characters");
+  if (await db.prepare("SELECT 1 AS n FROM community_publication_archive WHERE spot_id = ? AND scrubbed_at IS NOT NULL").bind(opts.spotId).first()) {
+    throw new OperatorHoldError(`operator hold: ${opts.spotId} was scrubbed for personal information; it is never lifted. A corrected place is a new report and review.`);
+  }
   const hold = await db.prepare("SELECT hold_id, spot_id, lifted_at FROM operator_spot_holds WHERE operation_id = ?")
     .bind(opts.operationId).first<{ hold_id: number; spot_id: string; lifted_at: string | null }>();
   if (!hold) throw new OperatorHoldError(`operator hold: no hold with operation ${opts.operationId}`);

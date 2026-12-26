@@ -19,7 +19,8 @@
 CREATE TABLE community_publication_archive (
   application_id          TEXT PRIMARY KEY CHECK (length(application_id) = 29 AND application_id GLOB 'ca_[0-9A-HJKMNP-TV-Z]*'),
   artifact_sha256         TEXT NOT NULL UNIQUE CHECK (length(artifact_sha256) = 64 AND artifact_sha256 NOT GLOB '*[^0-9a-f]*'),
-  artifact_json           TEXT NOT NULL CHECK (json_valid(artifact_json) AND length(artifact_json) <= 65536),
+  -- NULL once scrubbed: a spot held for personal information keeps no listing content anywhere (ADR-0025 §PII).
+  artifact_json           TEXT CHECK (artifact_json IS NULL OR (json_valid(artifact_json) AND length(artifact_json) <= 65536)),
   release_content_sha256  TEXT NOT NULL UNIQUE CHECK (length(release_content_sha256) = 64 AND release_content_sha256 NOT GLOB '*[^0-9a-f]*'),
   spot_id                 TEXT NOT NULL UNIQUE CHECK (length(spot_id) BETWEEN 8 AND 64),
   applied_at              TEXT NOT NULL CHECK (applied_at GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]Z'),
@@ -29,16 +30,26 @@ CREATE TABLE community_publication_archive (
   held_at                 TEXT,
   -- Every lifted hold, oldest first, so a rebuild re-records it and a retried operation ID is never reused (ADR-0024).
   hold_history_json       TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(hold_history_json) AND json_type(hold_history_json) = 'array'),
+  scrubbed_at             TEXT,
+  scrubbed_by             TEXT CHECK (scrubbed_by IS NULL OR length(scrubbed_by) BETWEEN 1 AND 64),
+  -- Scrubbed exactly when the content is gone, and only under an active personal-information hold, which then stays.
+  CHECK ((scrubbed_at IS NULL) = (scrubbed_by IS NULL) AND (scrubbed_at IS NULL) = (artifact_json IS NOT NULL)),
+  CHECK (scrubbed_at IS NULL OR hold_reason = 'personalInformation'),
   CHECK ((hold_operation_id IS NULL) = (hold_reason IS NULL) AND (hold_reason IS NULL) = (held_by IS NULL)
          AND (held_by IS NULL) = (held_at IS NULL))
 );
 
 -- The archived decision never changes. Only the hold columns may change, and only through a hold or a lift; the
--- history only grows.
+-- history only grows. The one exception is the scrub: the content goes, once, under a personal-information hold,
+-- and from then on the row and its hold are frozen (no lift can republish what is no longer there). The digests stay,
+-- so the audit still proves which reviewed artifact the spot came from.
 CREATE TRIGGER community_publication_archive_immutable
 BEFORE UPDATE ON community_publication_archive
 WHEN NEW.application_id IS NOT OLD.application_id OR NEW.artifact_sha256 IS NOT OLD.artifact_sha256
-  OR NEW.artifact_json IS NOT OLD.artifact_json OR NEW.release_content_sha256 IS NOT OLD.release_content_sha256
+  OR (NEW.artifact_json IS NOT OLD.artifact_json AND NOT (OLD.scrubbed_at IS NULL AND NEW.scrubbed_at IS NOT NULL AND NEW.artifact_json IS NULL))
+  OR (OLD.scrubbed_at IS NOT NULL AND (NEW.scrubbed_at IS NOT OLD.scrubbed_at OR NEW.scrubbed_by IS NOT OLD.scrubbed_by
+      OR NEW.hold_operation_id IS NOT OLD.hold_operation_id))
+  OR NEW.release_content_sha256 IS NOT OLD.release_content_sha256
   OR NEW.spot_id IS NOT OLD.spot_id OR NEW.applied_at IS NOT OLD.applied_at
   OR json_array_length(NEW.hold_history_json) < json_array_length(OLD.hold_history_json)
   OR substr(NEW.hold_history_json, 1, length(OLD.hold_history_json) - 1) IS NOT substr(OLD.hold_history_json, 1, length(OLD.hold_history_json) - 1)

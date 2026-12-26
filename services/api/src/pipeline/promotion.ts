@@ -803,11 +803,12 @@ const REPORT_TERMS_ROWS: TableSpec = {
  * ADR-0025: the archive of every applied community release in the bundle, held spots included, so the next
  * ID-preserving rebuild re-creates each spot under its ID and keeps its hold. Last, after every row it describes.
  */
-const COMMUNITY_ARCHIVE_ROWS: TableSpec = {
+export const COMMUNITY_ARCHIVE_ROWS: TableSpec = {
   table: "community_publication_archive",
   columns: ["application_id", "artifact_sha256", "artifact_json", "release_content_sha256", "spot_id", "applied_at",
-    "hold_operation_id", "hold_reason", "held_by", "held_at", "hold_history_json"],
-  sql: `SELECT * FROM community_publication_archive WHERE release_content_sha256 IN (
+    "hold_operation_id", "hold_reason", "held_by", "held_at", "hold_history_json", "scrubbed_at", "scrubbed_by"],
+  // Scrubbed rows have no release but always travel: they keep the spot ID reserved and the hold on record.
+  sql: `SELECT * FROM community_publication_archive WHERE artifact_json IS NULL OR release_content_sha256 IN (
           SELECT content_sha256 FROM source_releases WHERE release_id = ?) ORDER BY application_id`,
 };
 
@@ -1023,7 +1024,7 @@ export async function buildMultiSourcePromotionBundle(
 function validateCommunityArchive(rows: Map<string, Row[]>): void {
   const communitySources = new Set((rows.get("sources") ?? []).filter((s) => s.kind === "userReport").map((s) => String(s.source_id)));
   const releases = new Set((rows.get("source_releases") ?? []).filter((r) => communitySources.has(String(r.source_id))).map((r) => String(r.content_sha256)));
-  const archived = (rows.get("community_publication_archive") ?? []).map((a) => String(a.release_content_sha256));
+  const archived = (rows.get("community_publication_archive") ?? []).filter((a) => a.artifact_json !== null).map((a) => String(a.release_content_sha256));
   if (releases.size === 0 && archived.length === 0) return;
   for (const sha of releases) if (!archived.includes(sha)) fail(`community release ${sha} has no archive row; re-run publish-accepted before promotion`);
   if (archived.length !== releases.size || archived.some((sha) => !releases.has(sha))) fail("community archive rows do not match the carried community releases");

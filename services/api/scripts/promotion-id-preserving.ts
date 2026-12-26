@@ -176,9 +176,10 @@ async function readSnapshot(path: string, addSourceIds: readonly string[], live:
     if (tiles.size === 0) refuse("snapshot publishes no spots");
     for (const id of tiles.keys()) if (!linkedSpots.has(id)) refuse(`published spot ${id} has no source record link`);
     const archive = db.prepare("SELECT * FROM community_publication_archive ORDER BY applied_at, application_id").all() as unknown as ArchiveRow[];
-    const archived = new Set(archive.map(a => a.release_content_sha256));
+    // A scrubbed row has no release left; every other row names one, and every community release has its row.
+    const archived = new Set(archive.filter(a => a.scrubbed_at === null).map(a => a.release_content_sha256));
     for (const sha of communityReleases) if (!archived.has(sha)) refuse(`community release ${sha} has no archive row; it cannot be rebuilt under its ID`);
-    for (const a of archive) if (!communityReleases.has(a.release_content_sha256)) refuse(`archive row ${a.application_id} names no community release in the snapshot`);
+    for (const a of archive) if (a.scrubbed_at === null && !communityReleases.has(a.release_content_sha256)) refuse(`archive row ${a.application_id} names no community release in the snapshot`);
     return { releases, idByRecord, tiles, archive };
   } finally { db.close(); }
 }
@@ -194,6 +195,7 @@ export interface IdPreservingReport {
   /** ADR-0025: community spots rebuilt from the archive, and those that stay held. */
   rebuiltCommunitySpots: number;
   heldCommunitySpots: string[];
+  scrubbedCommunitySpots: string[];
   community?: CommunityChanges;
 }
 
@@ -206,13 +208,18 @@ export async function buildIdPreservingInput(snapshotPath: string, outputPath: s
   liveSources?: Readonly<Record<string, ReviewedFixture>>; additiveSources?: Readonly<Record<string, ReviewedFixture>>;
   /** ADR-0025: run on the rebuilt database after the archive replay, before the output checks (reports:publish). */
   community?: CommunityStep;
+  /**
+   * ADR-0025 §PII: spots held for personal information whose archived content is removed in this rebuild. Their
+   * rows keep the IDs, digests and hold; nothing of the listing (name, pin, claims, report IDs) reaches the output.
+   */
+  scrub?: { spotIds: readonly string[]; scrubbedBy: string };
 }): Promise<IdPreservingReport> {
   const liveSources = options.liveSources ?? LIVE_SOURCES, additiveSources = options.additiveSources ?? ADDITIVE_SOURCES;
   const snapshot = resolve(snapshotPath), output = resolve(outputPath), partial = `${output}.partial`;
   if (!existsSync(snapshot)) refuse(`snapshot ${snapshotPath} does not exist`);
   if (snapshot === output) refuse("output must differ from the snapshot");
   if (existsSync(output) || existsSync(partial)) refuse(`output ${outputPath} already exists`);
-  if (addSourceIds.length === 0 && !options.community) refuse("no sources requested");
+  if (addSourceIds.length === 0 && !options.community && !options.scrub?.spotIds.length) refuse("no sources requested");
   if (new Set(addSourceIds).size !== addSourceIds.length) refuse("duplicate source in request");
   for (const id of addSourceIds) if (!Object.hasOwn(additiveSources, id)) refuse(`${id} is not a reviewed additive source`);
 
@@ -266,7 +273,24 @@ export async function buildIdPreservingInput(snapshotPath: string, outputPath: s
     }
     // ADR-0025: replay every archived community application at its own time, under its own spot ID. The archive row is
     // re-hashed, the import and apply run through their usual guards, and the rebuilt release must be the archived one.
-    for (const row of live.archive) {
+    const scrubNow = new Set(options.scrub?.spotIds ?? []);
+    for (const id of scrubNow) {
+      const row = live.archive.find(a => a.spot_id === id);
+      if (!row || row.scrubbed_at !== null) refuse(`scrub: ${id} is not an unscrubbed community spot of the snapshot`);
+      if (row!.hold_reason !== "personalInformation") refuse(`scrub: ${id} is not held for personal information; hold it first (reason personalInformation)`);
+    }
+    if (scrubNow.size && !/^[a-zA-Z0-9._-]{1,64}$/.test(options.scrub!.scrubbedBy)) refuse("scrub: scrubbedBy must be an operator name");
+    const scrubbedRows = live.archive.filter(a => a.scrubbed_at !== null || scrubNow.has(a.spot_id));
+    // Scrubbed rows are carried as rows only: no import, no spot, no release. Their spot IDs stay reserved (liveIds).
+    for (const a of scrubbedRows) {
+      const now = scrubNow.has(a.spot_id);
+      raw.prepare(`INSERT INTO community_publication_archive (application_id, artifact_sha256, artifact_json, release_content_sha256, spot_id, applied_at,
+          hold_operation_id, hold_reason, held_by, held_at, hold_history_json, scrubbed_at, scrubbed_by) VALUES (?,?,NULL,?,?,?,?,?,?,?,?,?,?)`)
+        .run(a.application_id, a.artifact_sha256, a.release_content_sha256, a.spot_id, a.applied_at, a.hold_operation_id, a.hold_reason, a.held_by, a.held_at,
+          a.hold_history_json, now ? options.now : a.scrubbed_at, now ? options.scrub!.scrubbedBy : a.scrubbed_by);
+    }
+    const replayed = live.archive.filter(a => !scrubbedRows.includes(a));
+    for (const row of replayed) {
       const at = new Date(row.applied_at);
       const imported = await importCommunityArtifact(db, await archivedArtifactBytes(row), { now: at });
       if (imported.status !== "imported") refuse(`archive ${row.application_id} did not re-import (${imported.status}${imported.status === "refused" ? `: ${imported.reason}` : ""})`);
@@ -281,14 +305,14 @@ export async function buildIdPreservingInput(snapshotPath: string, outputPath: s
     await publishTiles(db, { now: options.now });
     // Holds survive the rebuild (ADR-0024). Each lifted hold is re-recorded and lifted again, so its operation ID stays
     // used; then each active hold, with its own operation, reason, operator and time.
-    for (const a of live.archive) {
+    for (const a of replayed) {
       for (const h of JSON.parse(a.hold_history_json) as ArchivedLiftedHold[]) {
         const held = await holdCommunitySpot(db, { spotId: a.spot_id, reason: h.reason as OperatorHoldReason, heldBy: h.heldBy, operationId: h.operationId, now: new Date(h.heldAt) });
         const lifted = await liftCommunitySpotHold(db, { spotId: a.spot_id, operationId: h.operationId, basis: h.basis as OperatorLiftBasis, liftedBy: h.liftedBy, now: new Date(h.liftedAt) });
         if (held.status !== "held" || lifted.status !== "lifted") refuse(`lifted hold ${h.operationId} on ${a.spot_id} did not replay`);
       }
     }
-    const heldBefore = live.archive.filter(a => a.hold_operation_id !== null);
+    const heldBefore = replayed.filter(a => a.hold_operation_id !== null);
     for (const a of heldBefore) {
       const held = await holdCommunitySpot(db, { spotId: a.spot_id, reason: a.hold_reason as OperatorHoldReason, heldBy: a.held_by!, operationId: a.hold_operation_id!, now: new Date(a.held_at!) });
       if (held.status !== "held") refuse(`hold ${a.hold_operation_id} on ${a.spot_id} did not replay`);
@@ -333,7 +357,8 @@ export async function buildIdPreservingInput(snapshotPath: string, outputPath: s
     }
     const heldNow = (raw.prepare("SELECT spot_id FROM community_publication_archive WHERE hold_operation_id IS NOT NULL ORDER BY spot_id").all() as { spot_id: string }[]).map(r => r.spot_id);
     const report = { preservedPublishedSpots: live.tiles.size - declaredHeld.size, addedSpots, publishedSpots: tiles.size, tiles: (raw.prepare("SELECT count(*) n FROM tile_snapshots").get() as { n: number }).n,
-      rebuiltCommunitySpots: live.archive.length, heldCommunitySpots: heldNow, ...(community ? { community } : {}) };
+      rebuiltCommunitySpots: replayed.length, heldCommunitySpots: heldNow,
+      scrubbedCommunitySpots: scrubbedRows.map(a => a.spot_id).sort(), ...(community ? { community } : {}) };
     raw.close();
     renameSync(partial, output);
     return { status: "completed", snapshotSha256, outputSha256: fileSha256(output), ...report };

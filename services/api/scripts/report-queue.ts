@@ -34,18 +34,20 @@
 //   effects-queue | reviews | review-withdraw <reviewId>
 //   export <reviewId> [outDir]                                            # writes <outDir>/<sha256>.json; idempotent
 // REPORTS_DB + DB (local canonical) — one step for accepted new places (ADR-0023; re-run safely after any failure):
-//   publish-accepted <decidedBy> [outDir]                                 # queue -> propose -> export -> import -> apply
+//   publish-accepted <decidedBy> [outDir]                                 # RECOVERY/LOCAL only; production uses reports:publish
 // DB (local canonical) — the artifact boundary and its applications:
 //   import <artifact.json>...                                             # imported | alreadyImported | conflict | stale | refused
 //   artifacts | relocations
-//   apply ca_... | withdraw ca_...
+//   apply ca_... <artifact.json>                                          # RECOVERY: apply + archive the imported artifact
+//   withdraw ca_...
 // DB (local canonical) — the operator's per-spot unpublication of a community spot (ADR-0024, report terms §8):
 //   spot-hold <spotId> <inaccurate|rightsInfringement|personalInformation|other> <heldBy> <operationId> <spotId again>
 //   spot-lift <spotId> <operationId of the hold> <correctedAndReviewed|heldInError> <liftedBy> | spot-holds
 //   Then promotion (docs/OPERATIONS.md) carries the change to staging/production. A held spot is absent from every
 //   tile; only its archive row (ADR-0025) travels, carrying the hold, so no rebuild, re-import or re-apply publishes
-//   it again before an explicit lift. Apply new places with publish-accepted: a bare `apply` is not archived, and the
-//   promotion export refuses an unarchived community release.
+//   it again before an explicit lift. Normal publication is `npm run reports:publish` (docs/release/ONE_COMMAND_PUBLISH.md).
+//   `apply` and `publish-accepted` here are recovery steps on the local canonical DB; `apply` always archives (ADR-0025),
+//   so a promotion can never meet an applied but unarchived community release.
 //   effects | effect-apply ce_... | effect-hold ce_... | effect-lift ce_... <liftedBy> | effect-withdraw ce_...
 //   upgrade ce_... <decidedBy>
 //   absence-apply cn_... | absence-hold cn_... | absence-lift cn_... <liftedBy> | absence-withdraw cn_...
@@ -69,6 +71,7 @@ import {
 } from "../src/pipeline/operator-hold.ts";
 import { REVOCATION_REASONS, type RevocationReason, listRevocations, revokeKey } from "../src/attest/revocation.ts";
 import { publishAcceptedNewSpots } from "../src/pipeline/publish-accepted.ts";
+import { archiveAppliedApplication, assertArchivable } from "../src/pipeline/community-archive.ts";
 import { type ModerationTarget, moderationTarget, targetBanner } from "../src/reports/moderation-target.ts";
 import {
   exportReview, listExistingSpotQueue, listNewSpotCandidates, listReviews, proposeAbsenceReview, proposeEffectReview,
@@ -191,6 +194,7 @@ try {
   } else if (command === "publish-accepted") {
     const [decidedBy, outDir = "community-artifacts"] = args;
     if (!decidedBy) throw new Error("usage: publish-accepted <decidedBy> [outDir]");
+    console.error("note: publish-accepted is a recovery/local step; publication to staging or production is npm run reports:publish");
     mkdirSync(outDir, { recursive: true });
     const results = await publishAcceptedNewSpots(reports, data, { decidedBy, now,
       keepArtifact: (sha, bytes) => writeFileSync(resolve(outDir, `${sha}.json`), bytes) });
@@ -205,9 +209,15 @@ try {
   } else if (command === "relocations") {
     json(await communityRelocationCandidates(data));
   } else if (command === "apply") {
-    const [applicationId] = args;
-    if (!applicationId) throw new Error("usage: apply <applicationId>");
-    console.log("apply", applicationId, await applyCommunityApplication(data, applicationId, { now }));
+    // Recovery only, and never half done: the application is applied and archived with the artifact the importer took,
+    // or the command fails. Without the artifact there is no apply (an unarchived release could not be promoted).
+    const [applicationId, artifactFile] = args;
+    if (!applicationId || !artifactFile) throw new Error("usage: apply <applicationId> <artifact.json> (the file `import` took; normal publication is npm run reports:publish)");
+    const bytes = new Uint8Array(readFileSync(artifactFile));
+    await assertArchivable(data, { applicationId, artifactBytes: bytes });
+    const result = await applyCommunityApplication(data, applicationId, { now });
+    console.log("apply", applicationId, result);
+    console.log("archive", applicationId, await archiveAppliedApplication(data, { applicationId, artifactBytes: bytes }));
   } else if (command === "redact-report") {
     const [reportId, again] = args;
     if (!reportId || again !== reportId) throw new Error("usage: redact-report <reportId> <reportId again> (the id twice, to confirm)");
