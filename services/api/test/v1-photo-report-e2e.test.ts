@@ -38,6 +38,7 @@ import { assert as makeAssertion, attest, testDevice, testPki, type TestDevice }
 import { sequentialSpotIds } from "./support/fixture.ts";
 import { importAllReviewedSources } from "./support/reviewed-fixtures.ts";
 import { blockCommunitySource } from "./support/community.ts";
+import { archiveAppliedApplication } from "../src/pipeline/community-archive.ts";
 import { assertNothingPrivate, publicSurface } from "./support/public-surface.ts";
 import { SqliteD1, applyPromotionBundle, migratedSqlite, reportsD1 } from "./support/sqlite-d1.ts";
 import { v1TileBody, v1TileRows } from "./support/tiles.ts";
@@ -322,6 +323,7 @@ test("STEP 4: one approved, photo-backed report becomes a communityReported list
   const imported = await importCommunityArtifact(data, artifact.bytes, { now: APPLY });
   assert.equal(imported.status, "imported", JSON.stringify(imported));
   const { spotId } = await applyCommunityApplication(data, reviewId, { now: APPLY, newSpotId: sequentialSpotIds("E") }) as { spotId: string };
+  await archiveAppliedApplication(data, { applicationId: reviewId, artifactBytes: artifact.bytes });
   assert.deepEqual({ ...one(data, "SELECT spot_type, access_type, evidence_quality, community_confirmations FROM spots WHERE spot_id = ?", spotId) },
     { spot_type: "ashtray", access_type: "public", evidence_quality: "communityReported", community_confirmations: 1 });
   const tables = (data.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Row[]).map((t) => t.name);

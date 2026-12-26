@@ -26,7 +26,7 @@ export type ImportResult =
   | { status: "refused"; reason: RefusalReason; detail: string };
 
 export type RefusalReason =
-  | "malformed" | "digestMismatch" | "notCanonical" | "spotNotLive" | "spotMerged" | "baseMismatch" | "evidenceAlreadyUsed" | "unknownTerms";
+  | "malformed" | "digestMismatch" | "notCanonical" | "spotNotLive" | "spotMerged" | "baseMismatch" | "evidenceAlreadyUsed" | "unknownTerms" | "scrubbed";
 
 /**
  * Verifies and imports one artifact. Every refusal is a value, not an exception, so a batch import can report each
@@ -41,6 +41,10 @@ export async function importCommunityArtifact(
   const { content, sha256 } = opened.artifact;
   const review = content.review;
 
+  // ADR-0025: a review whose content was scrubbed for personal information is never imported again, by any path.
+  const scrubbed = await db.prepare("SELECT 1 AS n FROM community_publication_archive WHERE (application_id = ? OR artifact_sha256 = ?) AND scrubbed_at IS NOT NULL")
+    .bind(review.reviewId, sha256).first();
+  if (scrubbed) return { status: "refused", reason: "scrubbed", detail: `review ${review.reviewId} was scrubbed for personal information; a corrected place is a new review` };
   const same = await db.prepare("SELECT review_id FROM community_artifact_ledger WHERE artifact_sha256 = ?").bind(sha256).first<{ review_id: string }>();
   if (same) return { status: "alreadyImported", reviewId: same.review_id, sha256 };
   const sameReview = await db.prepare("SELECT artifact_sha256 FROM community_artifact_ledger WHERE review_id = ?")

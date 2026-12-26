@@ -3,6 +3,7 @@
 // helpers run the real modules end to end: propose (REPORTS_DB) -> export -> import (DATA_DB). Nothing is shortcut.
 import assert from "node:assert/strict";
 import { type ImportResult, importCommunityArtifact, spotEvidenceReportIds } from "../../src/pipeline/community-artifact.ts";
+import { archiveAppliedApplication } from "../../src/pipeline/community-archive.ts";
 import {
   type EffectReviewInput, type NewSpotReviewInput, exportReview, proposeAbsenceReview, proposeEffectReview, proposeNewSpotReview,
 } from "../../src/reports/review.ts";
@@ -53,6 +54,15 @@ export async function exportAndImport(s: Stores, reviewId: string, now: Date): P
   const imported: ImportResult = await importCommunityArtifact(s.data, artifact.bytes, { now, reviewedTerms: s.reviewedTerms });
   assert.equal(imported.status, "imported", JSON.stringify(imported));
   return artifact;
+}
+
+/**
+ * What publish-accepted does after an apply (ADR-0025): archive the applied application with its artifact, so the
+ * promotion may carry it. Re-export returns the same bytes the import took.
+ */
+export async function archiveApplied(s: Stores, applicationId: string, now: Date): Promise<void> {
+  const { artifact } = await exportReview(s.reports, applicationId, { now });
+  await archiveAppliedApplication(s.data, { applicationId, artifactBytes: artifact.bytes });
 }
 
 /** A reviewed new-spot decision, exported and imported: the DATA_DB application ID (= the review ID). */

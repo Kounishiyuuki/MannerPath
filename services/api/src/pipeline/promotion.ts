@@ -799,8 +799,24 @@ const REPORT_TERMS_ROWS: TableSpec = {
         ORDER BY terms_version`,
 };
 
+/**
+ * ADR-0025: the archive of every applied community release in the bundle, held spots included, so the next
+ * ID-preserving rebuild re-creates each spot under its ID and keeps its hold. Last, after every row it describes.
+ */
+export const COMMUNITY_ARCHIVE_ROWS: TableSpec = {
+  table: "community_publication_archive",
+  columns: ["application_id", "artifact_sha256", "artifact_json", "release_content_sha256", "spot_id", "applied_at",
+    "hold_operation_id", "hold_reason", "held_by", "held_at", "hold_history_json", "scrubbed_at", "scrubbed_by"],
+  // Scrubbed rows have no release but always travel: they keep the spot ID reserved and the hold on record.
+  sql: `SELECT * FROM community_publication_archive WHERE artifact_json IS NULL OR release_content_sha256 IN (
+          SELECT content_sha256 FROM source_releases WHERE release_id = ?) ORDER BY application_id`,
+};
+
 /** v3 with an additive source: the terms rows right after the sources, before any release or tile. */
-export const ADDITIVE_TABLES: readonly TableSpec[] = MULTI_SOURCE_TABLES.flatMap((t) => (t.table === "sources" ? [t, REPORT_TERMS_ROWS] : [t]));
+export const ADDITIVE_TABLES: readonly TableSpec[] = [
+  ...MULTI_SOURCE_TABLES.flatMap((t) => (t.table === "sources" ? [t, REPORT_TERMS_ROWS] : [t])),
+  COMMUNITY_ARCHIVE_ROWS,
+];
 
 /**
  * promotion-bundle.v3: the current releases of several reviewed sources in ONE bootstrap. Every source passes
@@ -853,6 +869,11 @@ export async function buildMultiSourcePromotionBundle(
   const anchors = releases.filter((r, i) => i === 0 || releases[i - 1].source_id !== r.source_id);
   const anchorIds = anchors.map((r) => Number(r.release_id));
 
+  // Scrubbed archive rows outlive their releases; a bundle without the archive table would drop them (ADR-0025).
+  // Unscrubbed rows of a source that is not carried (not yet approved) are not needed: nothing of it travels.
+  if (additiveSources.size === 0 && await db.prepare("SELECT 1 AS n FROM community_publication_archive WHERE artifact_json IS NULL LIMIT 1").first()) {
+    fail("scrubbed community archive rows exist but no community release is carried; promote with v4, which carries them");
+  }
   const specs = additiveSources.size > 0 ? ADDITIVE_TABLES : MULTI_SOURCE_TABLES;
   const rows = new Map<string, Row[]>();
   const releaseOrder = new Map(releaseIds.map((id, i) => [id, i]));
@@ -883,6 +904,7 @@ export async function buildMultiSourcePromotionBundle(
   validateCrossSourceMerges(rows);
   await validateSnapshots(rows);
   validateCommunityRights(rows, registry);
+  validateCommunityArchive(rows);
 
   // The attestation and terms counts are declared only when there is one, so a bundle without them keeps its v3 bytes.
   const counts = Object.fromEntries(specs
@@ -1000,6 +1022,19 @@ export async function buildMultiSourcePromotionBundle(
  * travels. The target re-checks the row (0021 tile_snapshot_spots_community_rights); the reviewed list is checked
  * only here, as REVIEWED_SOURCES is.
  */
+/**
+ * ADR-0025: every carried community release has exactly one archive row, and every archive row describes a carried
+ * release. Without its row a release could not be rebuilt under its spot ID, so neither bundle format ships one.
+ */
+function validateCommunityArchive(rows: Map<string, Row[]>): void {
+  const communitySources = new Set((rows.get("sources") ?? []).filter((s) => s.kind === "userReport").map((s) => String(s.source_id)));
+  const releases = new Set((rows.get("source_releases") ?? []).filter((r) => communitySources.has(String(r.source_id))).map((r) => String(r.content_sha256)));
+  const archived = (rows.get("community_publication_archive") ?? []).filter((a) => a.artifact_json !== null).map((a) => String(a.release_content_sha256));
+  if (releases.size === 0 && archived.length === 0) return;
+  for (const sha of releases) if (!archived.includes(sha)) fail(`community release ${sha} has no archive row; re-run publish-accepted before promotion`);
+  if (archived.length !== releases.size || archived.some((sha) => !releases.has(sha))) fail("community archive rows do not match the carried community releases");
+}
+
 function validateCommunityRights(rows: Map<string, Row[]>, registry: PromotionRegistry): void {
   const communitySources = new Set((rows.get("sources") ?? []).filter((s) => s.kind === "userReport").map((s) => String(s.source_id)));
   const communityReleases = new Set((rows.get("source_releases") ?? [])

@@ -324,13 +324,13 @@ function deployment(pki: TestPki, reports: SqliteD1, initial: SqliteD1, clock: {
   const binding = { data: initial };
   const call = (path: string, body?: unknown) => app.request(path, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) },
     { DB: binding.data, REPORTS_DB: reports, ...ATTESTED } as any);
-  return { binding, call };
+  return { binding, call, clock };
 }
 
 async function registerDevice(d: ReturnType<typeof deployment>, pki: TestPki): Promise<TestDevice> {
   const device = await testDevice();
   const ch = ((await (await d.call("/v1/app-attest/challenges", { schemaVersion: 1, purpose: "registration" })).json()) as Row).challenge;
-  const att = await attest(device, await sha256(registrationClientData(base64Decode(ch)!, device.keyId)), { appId: APP_ID, pki });
+  const att = await attest(device, await sha256(registrationClientData(base64Decode(ch)!, device.keyId)), { appId: APP_ID, pki, now: d.clock.now });
   const res = await d.call("/v1/app-attest/keys", { schemaVersion: 1, keyId: device.keyIdBase64, challenge: ch, attestationObject: base64Encode(att) });
   assert.equal(res.status, 201, JSON.stringify(await res.clone().json()));
   return device;

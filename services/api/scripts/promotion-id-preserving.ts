@@ -27,6 +27,11 @@ import { SPOT_ID, newSpotId } from "../src/spot-id.ts";
 import { readPublishedTiles } from "../src/tiles/parts.ts";
 import { publishTiles } from "../src/tiles/publish.ts";
 import { applyMigration, migratedSqlite, migrationFiles, SqliteD1 } from "../test/support/sqlite-d1.ts";
+import { COMMUNITY_SOURCE_ID } from "../src/pipeline/community-adapter.ts";
+import { importCommunityArtifact } from "../src/pipeline/community-artifact.ts";
+import { applyCommunityApplication } from "../src/pipeline/community-reconciliation.ts";
+import { type ArchiveRow, type ArchivedLiftedHold, archiveAppliedApplication, archivedArtifactBytes } from "../src/pipeline/community-archive.ts";
+import { type OperatorHoldReason, type OperatorLiftBasis, holdCommunitySpot, liftCommunitySpotHold } from "../src/pipeline/operator-hold.ts";
 import { TAITO_ADAPTER } from "../src/pipeline/taito-adapter.ts";
 import { TAITO_FIXTURE_RELEASE, TAITO_SOURCE_ID } from "../src/pipeline/taito.ts";
 import { MINATO_ADAPTER, MINATO_FIXTURE_RELEASE, MINATO_SOURCE_ID } from "../src/pipeline/minato-adapter.ts";
@@ -118,6 +123,8 @@ interface Live {
   releases: Map<string, { contentSha256: string; parserVersion: string }>;
   idByRecord: Map<string, string>;
   tiles: Map<string, TileEntry>;
+  /** ADR-0025: every applied community release's archive row, in replay order. */
+  archive: ArchiveRow[];
 }
 
 async function readSnapshot(path: string, addSourceIds: readonly string[], live: Readonly<Record<string, ReviewedFixture>>): Promise<Live> {
@@ -135,8 +142,15 @@ async function readSnapshot(path: string, addSourceIds: readonly string[], live:
     if (!db.prepare("SELECT 1 FROM promotion_v4_completions").get()) refuse("snapshot is not a completed v4 promotion");
 
     const releases = new Map<string, { contentSha256: string; parserVersion: string }>();
+    const communityReleases = new Set<string>();
     for (const r of db.prepare("SELECT source_id, content_sha256, parser_version, status, is_current FROM source_releases ORDER BY source_id, release_id").all() as Record<string, string | number>[]) {
       const id = String(r.source_id);
+      // ADR-0025: community releases are rebuilt from their archive rows, one release per applied application.
+      if (id === COMMUNITY_SOURCE_ID) {
+        if (r.status !== "applied") refuse(`${id}: a community release that is not applied cannot be rebuilt`);
+        communityReleases.add(String(r.content_sha256));
+        continue;
+      }
       if (!Object.hasOwn(live, id)) refuse(`snapshot carries ${id}, which has no reviewed fixture to rebuild from`);
       if (r.status !== "applied" || r.is_current !== 1 || releases.has(id)) refuse(`${id}: only one current applied release per source is supported`);
       releases.set(id, { contentSha256: String(r.content_sha256), parserVersion: String(r.parser_version) });
@@ -161,7 +175,12 @@ async function readSnapshot(path: string, addSourceIds: readonly string[], live:
     const tiles = await tileEntries(db);
     if (tiles.size === 0) refuse("snapshot publishes no spots");
     for (const id of tiles.keys()) if (!linkedSpots.has(id)) refuse(`published spot ${id} has no source record link`);
-    return { releases, idByRecord, tiles };
+    const archive = db.prepare("SELECT * FROM community_publication_archive ORDER BY applied_at, application_id").all() as unknown as ArchiveRow[];
+    // A scrubbed row has no release left; every other row names one, and every community release has its row.
+    const archived = new Set(archive.filter(a => a.scrubbed_at === null).map(a => a.release_content_sha256));
+    for (const sha of communityReleases) if (!archived.has(sha)) refuse(`community release ${sha} has no archive row; it cannot be rebuilt under its ID`);
+    for (const a of archive) if (a.scrubbed_at === null && !communityReleases.has(a.release_content_sha256)) refuse(`archive row ${a.application_id} names no community release in the snapshot`);
+    return { releases, idByRecord, tiles, archive };
   } finally { db.close(); }
 }
 
@@ -173,18 +192,34 @@ export interface IdPreservingReport {
   addedSpots: Record<string, number>;
   publishedSpots: number;
   tiles: number;
+  /** ADR-0025: community spots rebuilt from the archive, and those that stay held. */
+  rebuiltCommunitySpots: number;
+  heldCommunitySpots: string[];
+  scrubbedCommunitySpots: string[];
+  community?: CommunityChanges;
 }
+
+/** What a community step (publish-accepted, a hold or a lift, run on the rebuilt database) changed, as the caller declares it. */
+export interface CommunityChanges { added: string[]; held: string[]; lifted: string[] }
+export type CommunityStep = (db: SqliteD1, now: string) => Promise<CommunityChanges>;
 
 export async function buildIdPreservingInput(snapshotPath: string, outputPath: string, addSourceIds: readonly string[], options: {
   now: string; expectedAdded?: number; duplicateRadiusM?: number;
   liveSources?: Readonly<Record<string, ReviewedFixture>>; additiveSources?: Readonly<Record<string, ReviewedFixture>>;
+  /** ADR-0025: run on the rebuilt database after the archive replay, before the output checks (reports:publish). */
+  community?: CommunityStep;
+  /**
+   * ADR-0025 §PII: spots held for personal information whose archived content is removed in this rebuild. Their
+   * rows keep the IDs, digests and hold; nothing of the listing (name, pin, claims, report IDs) reaches the output.
+   */
+  scrub?: { spotIds: readonly string[]; scrubbedBy: string };
 }): Promise<IdPreservingReport> {
   const liveSources = options.liveSources ?? LIVE_SOURCES, additiveSources = options.additiveSources ?? ADDITIVE_SOURCES;
   const snapshot = resolve(snapshotPath), output = resolve(outputPath), partial = `${output}.partial`;
   if (!existsSync(snapshot)) refuse(`snapshot ${snapshotPath} does not exist`);
   if (snapshot === output) refuse("output must differ from the snapshot");
   if (existsSync(output) || existsSync(partial)) refuse(`output ${outputPath} already exists`);
-  if (addSourceIds.length === 0) refuse("no sources requested");
+  if (addSourceIds.length === 0 && !options.community && !options.scrub?.spotIds.length) refuse("no sources requested");
   if (new Set(addSourceIds).size !== addSourceIds.length) refuse("duplicate source in request");
   for (const id of addSourceIds) if (!Object.hasOwn(additiveSources, id)) refuse(`${id} is not a reviewed additive source`);
 
@@ -195,7 +230,7 @@ export async function buildIdPreservingInput(snapshotPath: string, outputPath: s
   const snapshotSha256 = fileSha256(snapshot);
   const live = await readSnapshot(snapshot, addSourceIds, rebuildable);
   if (fileSha256(snapshot) !== snapshotSha256) refuse("snapshot changed while it was read");
-  const liveIds = new Set(live.idByRecord.values());
+  const liveIds = new Set([...live.idByRecord.values(), ...live.archive.map(a => a.spot_id)]);
 
   const raw = new DatabaseSync(partial);
   try {
@@ -236,29 +271,99 @@ export async function buildIdPreservingInput(snapshotPath: string, outputPath: s
       const parser = (raw.prepare("SELECT parser_version FROM source_releases WHERE release_id=?").get(releaseId) as { parser_version: string }).parser_version;
       if (parser !== want.parserVersion) refuse(`${id}: parser ${parser} differs from the live ${want.parserVersion}`);
     }
+    // ADR-0025: replay every archived community application at its own time, under its own spot ID. The archive row is
+    // re-hashed, the import and apply run through their usual guards, and the rebuilt release must be the archived one.
+    const scrubNow = new Set(options.scrub?.spotIds ?? []);
+    for (const id of scrubNow) {
+      const row = live.archive.find(a => a.spot_id === id);
+      if (!row || row.scrubbed_at !== null) refuse(`scrub: ${id} is not an unscrubbed community spot of the snapshot`);
+      if (row!.hold_reason !== "personalInformation") refuse(`scrub: ${id} is not held for personal information; hold it first (reason personalInformation)`);
+    }
+    if (scrubNow.size && !/^[a-zA-Z0-9._-]{1,64}$/.test(options.scrub!.scrubbedBy)) refuse("scrub: scrubbedBy must be an operator name");
+    const scrubbedRows = live.archive.filter(a => a.scrubbed_at !== null || scrubNow.has(a.spot_id));
+    // Scrubbed rows are carried as rows only: no import, no spot, no release. Their spot IDs stay reserved (liveIds).
+    for (const a of scrubbedRows) {
+      const now = scrubNow.has(a.spot_id);
+      raw.prepare(`INSERT INTO community_publication_archive (application_id, artifact_sha256, artifact_json, release_content_sha256, spot_id, applied_at,
+          hold_operation_id, hold_reason, held_by, held_at, hold_history_json, scrubbed_at, scrubbed_by) VALUES (?,?,NULL,?,?,?,?,?,?,?,?,?,?)`)
+        .run(a.application_id, a.artifact_sha256, a.release_content_sha256, a.spot_id, a.applied_at, a.hold_operation_id, a.hold_reason, a.held_by, a.held_at,
+          a.hold_history_json, now ? options.now : a.scrubbed_at, now ? options.scrub!.scrubbedBy : a.scrubbed_by);
+    }
+    const replayed = live.archive.filter(a => !scrubbedRows.includes(a));
+    for (const row of replayed) {
+      const at = new Date(row.applied_at);
+      const imported = await importCommunityArtifact(db, await archivedArtifactBytes(row), { now: at });
+      if (imported.status !== "imported") refuse(`archive ${row.application_id} did not re-import (${imported.status}${imported.status === "refused" ? `: ${imported.reason}` : ""})`);
+      const applied = await applyCommunityApplication(db, row.application_id, { now: at, newSpotId: () => row.spot_id });
+      if (applied.status !== "applied" || applied.spotId !== row.spot_id) refuse(`archive ${row.application_id} did not re-apply as ${row.spot_id}`);
+      const release = raw.prepare("SELECT content_sha256 FROM source_releases WHERE release_id=?").get(applied.releaseId) as { content_sha256: string };
+      if (release.content_sha256 !== row.release_content_sha256) refuse(`archive ${row.application_id} rebuilt a different community release`);
+      await archiveAppliedApplication(db, { applicationId: row.application_id, artifactBytes: await archivedArtifactBytes(row) });
+    }
     const addedSpots: Record<string, number> = {};
     for (const id of addSourceIds) addedSpots[id] = (await ingestSource(id, additiveSources[id], freshId)).spotIds.length;
     await publishTiles(db, { now: options.now });
+    // Holds survive the rebuild (ADR-0024). Each lifted hold is re-recorded and lifted again, so its operation ID stays
+    // used; then each active hold, with its own operation, reason, operator and time.
+    for (const a of replayed) {
+      for (const h of JSON.parse(a.hold_history_json) as ArchivedLiftedHold[]) {
+        const held = await holdCommunitySpot(db, { spotId: a.spot_id, reason: h.reason as OperatorHoldReason, heldBy: h.heldBy, operationId: h.operationId, now: new Date(h.heldAt) });
+        const lifted = await liftCommunitySpotHold(db, { spotId: a.spot_id, operationId: h.operationId, basis: h.basis as OperatorLiftBasis, liftedBy: h.liftedBy, now: new Date(h.liftedAt) });
+        if (held.status !== "held" || lifted.status !== "lifted") refuse(`lifted hold ${h.operationId} on ${a.spot_id} did not replay`);
+      }
+    }
+    const heldBefore = replayed.filter(a => a.hold_operation_id !== null);
+    for (const a of heldBefore) {
+      const held = await holdCommunitySpot(db, { spotId: a.spot_id, reason: a.hold_reason as OperatorHoldReason, heldBy: a.held_by!, operationId: a.hold_operation_id!, now: new Date(a.held_at!) });
+      if (held.status !== "held") refuse(`hold ${a.hold_operation_id} on ${a.spot_id} did not replay`);
+    }
+    let community: CommunityChanges | undefined;
+    if (options.community) {
+      community = await options.community(db, options.now);
+      await publishTiles(db, { now: options.now });
+    }
+    const declaredHeld = new Set(community?.held ?? []), declaredLifted = new Set(community?.lifted ?? []), declaredAdded = new Set(community?.added ?? []);
+    for (const id of declaredLifted) if (!heldBefore.some(a => a.spot_id === id)) refuse(`lifted spot ${id} was not held in the snapshot`);
+    for (const id of declaredHeld) if (!live.tiles.has(id) || !live.archive.some(a => a.spot_id === id)) refuse(`held spot ${id} is not a published community spot of the snapshot`);
 
     if (raw.prepare("PRAGMA foreign_key_check").all().length) refuse("output has foreign key violations");
     const tiles = await tileEntries(raw);
     for (const [id, entry] of live.tiles) {
       const now = tiles.get(id);
+      if (declaredHeld.has(id)) { if (now) refuse(`held spot ${id} is still published`); continue; }
       if (!now) refuse(`live published spot ${id} is not published in the output`);
       if (JSON.stringify(now) !== JSON.stringify(entry)) refuse(`live published spot ${id} changed its tile or public tile entry`);
     }
-    const added = [...tiles.values()].filter(e => !live.tiles.has(e.spot.id));
+    for (const a of heldBefore) if (!declaredLifted.has(a.spot_id) && tiles.has(a.spot_id)) refuse(`held spot ${a.spot_id} became published without a lift`);
+    for (const id of declaredLifted) if (!tiles.has(id)) refuse(`lifted spot ${id} is not published`);
+    const added = [...tiles.values()].filter(e => !live.tiles.has(e.spot.id) && !declaredLifted.has(e.spot.id));
+    for (const e of added) if (e.spot.sourceIds.includes(COMMUNITY_SOURCE_ID) && !declaredAdded.has(e.spot.id)) refuse(`community spot ${e.spot.id} was published without being declared`);
+    if (declaredAdded.size) addedSpots[COMMUNITY_SOURCE_ID] = declaredAdded.size;
     const addedTotal = Object.values(addedSpots).reduce((a, b) => a + b, 0);
-    if (added.some(e => !issued.has(e.spot.id) || e.spot.sourceIds.some(s => !addSourceIds.includes(s)))) refuse("a spot outside the requested sources became published");
+    const allowedSources = new Set([...addSourceIds, ...(declaredAdded.size ? [COMMUNITY_SOURCE_ID] : [])]);
+    if (added.some(e => (!issued.has(e.spot.id) && !declaredAdded.has(e.spot.id)) || e.spot.sourceIds.some(s => !allowedSources.has(s)))) refuse("a spot outside the requested sources became published");
     if (added.length !== addedTotal) refuse(`${addedTotal} new spots were resolved but ${added.length} are published`);
     if (options.expectedAdded !== undefined && addedTotal !== options.expectedAdded) refuse(`expected ${options.expectedAdded} new spots, got ${addedTotal}`);
     const radius = options.duplicateRadiusM ?? DUPLICATE_RADIUS_M;
-    const livePoints = [...live.tiles.values()].map(e => e.spot);
+    // A spot a lift restores in this run is a location like any live one: nothing new may sit within the radius.
+    const livePoints = [...live.tiles.values(), ...[...declaredLifted].map(id => tiles.get(id)!)].map(e => e.spot);
     for (const { spot } of added) {
       if (!SPOT_ID.test(spot.id)) refuse(`malformed spot ID ${spot.id}`);
       if (livePoints.some(p => distanceM(p, spot) < radius)) refuse(`new spot ${spot.id} is within ${radius} m of a live published spot`);
+      // A new community spot is also a duplicate of anything else added in the same run (two reports of one place).
+      if (declaredAdded.has(spot.id) && added.some(o => o.spot.id !== spot.id && distanceM(o.spot, spot) < radius)) {
+        refuse(`new community spot ${spot.id} is within ${radius} m of another spot added in this run`);
+      }
     }
-    const report = { preservedPublishedSpots: live.tiles.size, addedSpots, publishedSpots: tiles.size, tiles: (raw.prepare("SELECT count(*) n FROM tile_snapshots").get() as { n: number }).n };
+    // A lifted spot returns to a map that may have changed while it was held: it must not duplicate anything listed.
+    for (const id of declaredLifted) {
+      const spot = tiles.get(id)!.spot;
+      if ([...tiles.values()].some(e => e.spot.id !== id && distanceM(e.spot, spot) < radius)) refuse(`lifted spot ${id} is within ${radius} m of another listed spot`);
+    }
+    const heldNow = (raw.prepare("SELECT spot_id FROM community_publication_archive WHERE hold_operation_id IS NOT NULL ORDER BY spot_id").all() as { spot_id: string }[]).map(r => r.spot_id);
+    const report = { preservedPublishedSpots: live.tiles.size - declaredHeld.size, addedSpots, publishedSpots: tiles.size, tiles: (raw.prepare("SELECT count(*) n FROM tile_snapshots").get() as { n: number }).n,
+      rebuiltCommunitySpots: replayed.length, heldCommunitySpots: heldNow,
+      scrubbedCommunitySpots: scrubbedRows.map(a => a.spot_id).sort(), ...(community ? { community } : {}) };
     raw.close();
     renameSync(partial, output);
     return { status: "completed", snapshotSha256, outputSha256: fileSha256(output), ...report };

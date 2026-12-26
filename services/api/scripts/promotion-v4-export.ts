@@ -4,7 +4,7 @@ import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { ADDITIVE_TABLES, MULTI_SOURCE_TABLES, RELEASE_SOURCE, literal, validateRelease, type MultiSourcePromotionSource, type PromotionRegistry, type TableSpec } from "../src/pipeline/promotion.ts";
+import { ADDITIVE_TABLES, COMMUNITY_ARCHIVE_ROWS, MULTI_SOURCE_TABLES, RELEASE_SOURCE, literal, validateRelease, type MultiSourcePromotionSource, type PromotionRegistry, type TableSpec } from "../src/pipeline/promotion.ts";
 import { reviewedSource } from "../src/pipeline/registry.ts";
 import { reviewedTerms } from "../src/reports/terms.ts";
 import { SqliteD1 } from "../test/support/sqlite-d1.ts";
@@ -69,7 +69,10 @@ export async function exportPromotionV4(db: DatabaseSync, outputDir: string, opt
   }
   for (const source of sources) if (source.kind !== "userReport" && releases.filter((r) => r.source_id === source.source_id).length !== 1) refuse("multiple current releases for source");
   const additive = sources.some((s) => s.kind === "userReport");
-  const specs = additive ? ADDITIVE_TABLES : MULTI_SOURCE_TABLES;
+  // A bundle with no community release still carries scrubbed archive rows (ADR-0025 §PII): the spot IDs stay reserved
+  // and the personal-information holds stay on record.
+  const archiveOnly = !additive && count("SELECT 1 FROM community_publication_archive WHERE artifact_json IS NULL") > 0;
+  const specs = additive ? ADDITIVE_TABLES : archiveOnly ? [...MULTI_SOURCE_TABLES, COMMUNITY_ARCHIVE_ROWS] : MULTI_SOURCE_TABLES;
   const releaseIds = releases.map((r) => Number(r.release_id));
   const anchorIds = anchors.map((r) => Number(r.release_id));
   function query(spec: TableSpec, ids = releaseIds, sourceAnchors = anchorIds): { sql: string; args: string[] } {
@@ -83,6 +86,16 @@ export async function exportPromotionV4(db: DatabaseSync, outputDir: string, opt
   const rows: Record<string, number> = {};
   for (const spec of specs) { const q = query(spec); rows[spec.table] = count(q.sql, q.args); }
   if (!rows.tile_snapshots) refuse("no published tiles");
+  // ADR-0025: each carried community release has its archive row and each archive row its release; never ship one
+  // that the next ID-preserving rebuild could not re-create under its spot ID.
+  if (additive) {
+    const community = JSON.stringify(releases.filter((r) => sources.find((s) => s.source_id === r.source_id)?.kind === "userReport").map((r) => Number(r.release_id)));
+    const missing = count(`SELECT 1 FROM source_releases r WHERE r.release_id IN (SELECT value FROM json_each(?))
+      AND NOT EXISTS (SELECT 1 FROM community_publication_archive a WHERE a.release_content_sha256 = r.content_sha256)`, [community]);
+    if (missing) refuse(`${missing} community release(s) have no archive row; re-run publish-accepted before promotion`);
+    const scrubbed = count("SELECT 1 FROM community_publication_archive WHERE artifact_json IS NULL");
+    if (rows.community_publication_archive - scrubbed !== JSON.parse(community).length) refuse("community archive rows do not match the carried community releases");
+  }
   let declarationBytes = 0;
   const declarations: MultiSourcePromotionSource[] = anchors.map((release, index) => {
     const source = sources[index], id = String(source.source_id);

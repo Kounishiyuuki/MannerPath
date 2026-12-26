@@ -8,6 +8,7 @@ import { applyCommunityEffect } from "../../src/pipeline/community-effects.ts";
 import { upgradeCommunityEvidence } from "../../src/pipeline/community-verification.ts";
 import { proposeNewSpotReview, proposeEffectReview, exportReview } from "../../src/reports/review.ts";
 import { importCommunityArtifact } from "../../src/pipeline/community-artifact.ts";
+import { archiveAppliedApplication } from "../../src/pipeline/community-archive.ts";
 import { type Profile, syntheticSpots, syntheticId } from "./corpus.ts";
 import { type Db, isoSeconds } from "../../src/db.ts";
 import { moderateEvidencePhoto } from "../../src/reports/photos.ts";
@@ -59,6 +60,7 @@ export async function loadCommunityCorpus(db: Db, reportsDb: Db, profile: Profil
         const imported = await importCommunityArtifact(db, exported.artifact.bytes, { now: reportNow });
         if (imported.status !== "imported") throw new Error(JSON.stringify(imported));
         await applyCommunityApplication(db, applicationId, { now: reportNow, newSpotId: () => spec.spotId });
+        await archiveAppliedApplication(db, { applicationId, artifactBytes: exported.artifact.bytes });
       }
       if (spec.scenario === "visitedConfirmed" && j === 1) {
         const effect = await proposeEffectReview(reportsDb, { reportIds: [spec.reportIds[j]], baseReportIds: [spec.reportIds[0]], decidedBy: "synthetic-reviewer", now: reportNow, newReviewId: () => syntheticId("ce", spec.ordinal) });

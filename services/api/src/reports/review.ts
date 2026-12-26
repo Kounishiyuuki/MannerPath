@@ -250,6 +250,30 @@ export async function proposeNewSpotReview(db: Db, input: NewSpotReviewInput): P
   return reviewId;
 }
 
+/**
+ * The checks proposeNewSpotReview runs, without writing: null when the proposal would be accepted, else the reason.
+ * Lets a dry run say which places would be refused, and why, before anything is written.
+ */
+export async function checkNewSpotProposal(db: Db, input: Omit<NewSpotReviewInput, "decidedBy" | "newReviewId">): Promise<string | null> {
+  try {
+    const reportIds = sortedUnique(input.reportIds);
+    if (!reportIds.includes(input.locationReportId)) return "review: the adopted location must be one of the review's reports";
+    // publish-accepted queues an accepted report right before proposing it, so notQueued counts as queued here.
+    const rows = (await readPremises(db, reportIds)).map((r) => (r.reconciliation_state === "notQueued" ? { ...r, reconciliation_state: "queued" } : r));
+    assertCommon(rows, isoSeconds(input.now), null);
+    // The canonical apply uses evidence only on days before its deadline day (community-reconciliation `usable`).
+    const day = isoSeconds(input.now).slice(0, 10);
+    const lastDay = rows.find((r) => !(day < r.minimize_after.slice(0, 10)));
+    if (lastDay) return `review: report ${lastDay.report_id} reaches its minimization deadline today and can no longer back a published place`;
+    assertNewSpot(rows, input.tier ?? "communityVerified");
+    await assertNewSpotEvidence(db, rows, input.now);
+    return null;
+  } catch (e) {
+    if (e instanceof ReviewError) return e.message;
+    throw e;
+  }
+}
+
 export interface EffectReviewInput {
   reportIds: readonly string[];
   decidedBy: string;
