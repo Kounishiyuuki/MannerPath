@@ -56,7 +56,7 @@ test("a location proposal is quantized to ~1m and only the location types may se
   const db = reportsD1();
   const missing = await post(db, {
     schemaVersion: 1, type: "missing", installId: INSTALL,
-    proposedLocation: { latitude: 35.711234567, longitude: 139.773771234 },
+    proposedLocation: { latitude: 35.711234567, longitude: 139.773771234 }, claim: { spotType: "ashtray", hostName: "東口" },
   });
   assert.equal(missing.status, 201);
   const row = one(db, "SELECT proposed_latitude, proposed_longitude, subject_spot_id FROM reports");
@@ -78,6 +78,16 @@ test("invalid payloads are rejected and the error never echoes a submitted value
     ["spotId on a missing report", { schemaVersion: 1, type: "missing", spotId: SPOT, installId: INSTALL, proposedLocation: { latitude: 35.7, longitude: 139.7 } }],
     ["missing report without a location", { schemaVersion: 1, type: "missing", installId: INSTALL }],
     ["moved report without a location", existsReport({ type: "moved" })],
+    // A new place must say what it is and what it is called (v1.1 (10)); an existing-spot report needs neither.
+    ...([
+      ["new place without a claim", undefined],
+      ["new place with an unknown type", { spotType: "unknown", hostName: "東口" }],
+      ["new place with an invented type", { spotType: "other", hostName: "東口" }],
+      ["new place without a name", { spotType: "ashtray" }],
+      ["new place with an empty name", { spotType: "ashtray", hostName: "" }],
+      ["new place with a blank name", { spotType: "ashtray", hostName: " \u3000\t\n" }],
+    ] as const).map(([name, claim]): [string, unknown] => [name, { schemaVersion: 1, type: "missing", installId: INSTALL,
+      proposedLocation: { latitude: 35.7, longitude: 139.7 }, ...(claim ? { claim } : {}) }]),
     ["note over 280 characters", existsReport({ note: "あ".repeat(281) })],
     ["observedOn with a time of day", existsReport({ observedOn: "2026-09-19T12:30:00Z" })],
     // Calendar validity, not just shape: an impossible day is rejected as well.

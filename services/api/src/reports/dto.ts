@@ -75,8 +75,8 @@ export const CLAIM_HOST_NAME_MAX = 80;
 export const CLAIM_HOURS_NOTE_MAX = 120;
 
 /**
- * What a new-spot (`missing`) report states about the place (ADR-0012). Only `spotType` is required once a claim
- * is sent: the reporter says what kind of smoking place it is, or `unknown`. Every other member is optional and
+ * What a new-spot (`missing`) report states about the place (ADR-0012). Required on every `missing` report, with a
+ * stated `spotType` (not `unknown`) and a non-blank `hostName`. Every other member is optional and
  * means "not stated". The host type is where the place is (a convenience store, a café) — never evidence that
  * smoking is permitted there; the report itself is that claim. There is no staff-only/private access value:
  * such a place is not a public search result and must not be reported as one.
@@ -90,8 +90,12 @@ const NewSpotClaimFields = {
   supportsHeated: z.enum(["yes", "no", "unknown"]),
 };
 
+/** Non-empty after trimming: a name of only spaces does not identify a place. */
+const requiredName = (max: number) => z.string().min(1).max(max).refine((s) => s.trim().length > 0, "must not be blank");
+
 export const NewSpotClaim = z.object({
-  spotType: NewSpotClaimFields.spotType,
+  // A new place must say what kind of smoking place it is: `unknown` stays valid only for corrections.
+  spotType: NewSpotClaimFields.spotType.exclude(["unknown"]),
   spotSubtype: NewSpotClaimFields.spotSubtype.optional(),
   accessType: NewSpotClaimFields.accessType.optional(),
   accessDetail: NewSpotClaimFields.accessDetail.optional(),
@@ -99,17 +103,25 @@ export const NewSpotClaim = z.object({
   environment: z.enum(["indoor", "outdoor", "covered", "unknown"]).optional(),
   supportsPaper: NewSpotClaimFields.supportsPaper.optional(),
   supportsHeated: NewSpotClaimFields.supportsHeated.optional(),
-  // Free text, personal content like `note`: shown to a reviewer, minimized after 90 days, never published.
-  hostName: z.string().min(1).max(CLAIM_HOST_NAME_MAX).optional(),
+  // Free text, personal content like `note`: shown to a reviewer, minimized after 90 days, never published as sent.
+  // Required so a reviewer can identify the place; an informal name ("駅東口の喫煙所") is enough.
+  hostName: requiredName(CLAIM_HOST_NAME_MAX),
   hoursNote: z.string().min(1).max(CLAIM_HOURS_NOTE_MAX).optional(),
 }).strict().superRefine((c, ctx) => {
-  if (c.spotSubtype !== undefined && c.spotType === "unknown") {
-    ctx.addIssue({ code: "custom", path: ["spotSubtype"], message: "a subtype refines a stated spot type" });
-  }
   if (c.accessDetail !== undefined && c.accessType !== "facilityOnly") {
     ctx.addIssue({ code: "custom", path: ["accessDetail"], message: "ticketedUsersOnly refines facilityOnly" });
   }
 });
+
+/**
+ * The pre-v1.1 (10) new-place claim: `unknown` and a missing name were valid. Used only to recognise a retry of a
+ * report stored before the requirement, so its receipt can still be answered; it never creates a report.
+ */
+const LegacyNewSpotClaim = z.object({
+  ...NewSpotClaim.def.shape,
+  spotType: NewSpotClaimFields.spotType,
+  hostName: z.string().min(1).max(CLAIM_HOST_NAME_MAX).optional(),
+}).strict();
 
 const SPOT_TYPE = NewSpotClaimFields.spotType;
 
@@ -146,7 +158,7 @@ const CLAIM_SCHEMAS: Partial<Record<ReportType, z.ZodType>> = {
   tobaccoTypeChanged: TobaccoCorrectionClaim,
 };
 
-const reportFields = <V extends number>(version: V, idempotent = false) => z.object({
+const reportFields = <V extends number>(version: V, idempotent = false, legacyNewPlace = false) => z.object({
   schemaVersion: z.literal(version),
   ...(idempotent ? { idempotencyKey: z.string().regex(IDEMPOTENCY_KEY) } : {}),
   type: z.enum(REPORT_TYPES),
@@ -163,10 +175,11 @@ const reportFields = <V extends number>(version: V, idempotent = false) => z.obj
   // so a v2 assertion signs it. Optional for compatibility: a report without it is stored without consent and is
   // never a basis for community publication. When present it must be the deployment's current version.
   acceptedTermsVersion: z.string().regex(TERMS_VERSION).optional(),
-  // ADR-0012: what a `missing` report states about the new place. Optional, so every older client stays valid.
+  // ADR-0012: what a `missing` report states about the new place. Required for `missing` (checked below); absent for
+  // other types unless a correction below accepts one.
   // ADR-0013: the correction a typeChanged / accessChanged / tobaccoTypeChanged report proposes. Validated per type
   // below; the union only names the shapes that exist.
-  claim: z.union([NewSpotClaim, TypeCorrectionClaim, AccessCorrectionClaim, TobaccoCorrectionClaim]).optional(),
+  claim: z.union([legacyNewPlace ? LegacyNewSpotClaim : NewSpotClaim, TypeCorrectionClaim, AccessCorrectionClaim, TobaccoCorrectionClaim]).optional(),
   // No `attestation` field: v1 is the unattested version, and in v2 attestation material travels
   // in the envelope, outside the signed payload (ADR-0007 §6).
 }).strict().superRefine((r, ctx) => {
@@ -183,8 +196,11 @@ const reportFields = <V extends number>(version: V, idempotent = false) => z.obj
   if (!needsLocation && r.proposedLocation !== undefined) {
     ctx.addIssue({ code: "custom", path: ["proposedLocation"], message: "not accepted for this report type" });
   }
+  if (!legacyNewPlace && r.type === "missing" && r.claim === undefined) {
+    ctx.addIssue({ code: "custom", path: ["claim"], message: "required for a new place" });
+  }
   if (r.claim !== undefined) {
-    const schema = CLAIM_SCHEMAS[r.type];
+    const schema = legacyNewPlace && r.type === "missing" ? LegacyNewSpotClaim : CLAIM_SCHEMAS[r.type];
     if (schema === undefined) {
       ctx.addIssue({ code: "custom", path: ["claim"], message: "not accepted for this report type" });
     } else {
@@ -202,6 +218,8 @@ export const ReportRequestV1 = reportFields(REPORT_SCHEMA_VERSION);
  * one draft's identity.
  */
 export const ReportPayloadV3 = reportFields(ATTESTED_REPORT_SCHEMA_VERSION, true);
+/** Receipt lookup only: a retry of a v3 report stored before the new-place requirements (src/app.ts). */
+export const ReportPayloadV3Legacy = reportFields(ATTESTED_REPORT_SCHEMA_VERSION, true, true);
 
 /** Canonical standard base64 is re-checked byte-exactly when decoded (src/attest/bytes.ts). */
 const base64 = (maxLength: number) => z.string().min(4).max(maxLength).regex(/^[A-Za-z0-9+/]+={0,2}$/);

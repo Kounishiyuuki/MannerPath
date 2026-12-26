@@ -35,7 +35,7 @@ import { ATTESTATION_STATUS_V1, type AttestationConfig, attestationConfig } from
 import { attestedSubmitter, createReport, submitterHash } from "./reports/create.ts";
 import {
   ATTESTED_REPORT_SCHEMA_VERSION, REPORT_BODY_MAX_BYTES, REPORT_SCHEMA_VERSION, REPORT_SUBMISSION_MAX_BYTES,
-  ReportPayloadV3, ReportRequestV1, ReportSubmissionV3, validationDetail,
+  ReportPayloadV3, ReportPayloadV3Legacy, ReportRequestV1, ReportSubmissionV3, validationDetail,
 } from "./reports/dto.ts";
 import { checkReportBudget, isBudgetExhausted, reportBudgetDebits } from "./reports/rate-limit.ts";
 import {
@@ -552,8 +552,12 @@ export function createApp(options: AppOptions = {}) {
     const ambiguous = ambiguousPayload(text);
     if (ambiguous !== null) return problem(400, "invalidReport", `payload: ${ambiguous}`);
     const parsed = ReportPayloadV3.safeParse(decoded);
-    if (!parsed.success) return problem(400, "invalidReport", prefixed("payload", validationDetail(parsed.error)));
-    const report = parsed.data as ReportPayloadV3;
+    // A payload valid only under the pre-v1.1 (10) new-place rules may be the retry of a report stored before them:
+    // it is verified like any other and answered from its receipt, but it can never create a report (step 4).
+    const legacy = parsed.success ? null : ReportPayloadV3Legacy.safeParse(decoded);
+    if (!parsed.success && !legacy?.success) return problem(400, "invalidReport", prefixed("payload", validationDetail(parsed.error)));
+    const refusal = parsed.success ? null : problem(400, "invalidReport", prefixed("payload", validationDetail(parsed.error)));
+    const report = (parsed.success ? parsed.data : legacy!.data) as ReportPayloadV3;
     // Before the assertion is verified and anything is written: a pin outside Japan can never back a spot.
     if (outsideServiceArea(report)) return outsideServiceAreaProblem();
 
@@ -573,6 +577,7 @@ export function createApp(options: AppOptions = {}) {
     const sha256 = await requestSha256(report);
     const known = await readReceipt(reports, digest);
     if (known !== null) return answerFromReceipt(reports, known, sha256, advanceCounter);
+    if (refusal !== null) return refusal;
 
     const outdated = outdatedTerms(report.acceptedTermsVersion);
     if (outdated !== null) return outdated;

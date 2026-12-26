@@ -641,6 +641,8 @@ final class ReportModel {
         case .bodyTooLarge: String(localized: "Shorten the note and try again.")
         case .termsNotAccepted: String(localized: "Read and agree to the report terms before submitting.")
         case .unexpectedClaim: String(localized: "Place details can only be added to a missing-place suggestion.")
+        case .missingSpotType: String(localized: "Choose the kind of smoking place.")
+        case .missingPlaceName: String(localized: "Enter a name that identifies the place.")
         case .invalidClaim: String(localized: "Check the place details: a detail must match the type or access you chose, and text must fit its limit.")
         case .unsupportedReportType: String(localized: "This kind of report isn't available yet. Choose another report type or use Other correction.")
         case .invalidCorrection: String(localized: "Check the correction: choose the value you saw, or remove it.")

@@ -10,9 +10,9 @@ import { createApp } from "../src/app.ts";
 import { registrationClientData, reportClientData } from "../src/attest/binding.ts";
 import { base64Decode, base64Encode, sha256, utf8 } from "../src/attest/bytes.ts";
 import type { Db } from "../src/db.ts";
-import { minimizeAfter } from "../src/reports/create.ts";
-import { ReportPayloadV3 } from "../src/reports/dto.ts";
-import { ambiguousPayload, canonicalJson, idempotencyDigest, requestSha256 } from "../src/reports/idempotency.ts";
+import { createReport, minimizeAfter } from "../src/reports/create.ts";
+import { ReportPayloadV3, ReportPayloadV3Legacy } from "../src/reports/dto.ts";
+import { ambiguousPayload, canonicalJson, idempotencyDigest, receiptStatement, requestSha256 } from "../src/reports/idempotency.ts";
 import { REPORT_RATE_LIMITS } from "../src/reports/rate-limit.ts";
 import { applyReportRetention } from "../src/reports/retention.ts";
 import { CURRENT_REPORT_TERMS } from "../src/reports/terms.ts";
@@ -123,6 +123,25 @@ test("F: a lost response is retried with a fresh challenge and assertion: 200, t
   assert.deepEqual([reports(h.db), receipts(h.db), moderation(h.db), debited(h.db)], [1, 1, 1, 1]);
   // The retry's valid assertion is recorded: its counter is the key's new high-water mark.
   assert.equal(signCount(h.db), retry.counter);
+});
+
+test("a lost answer to a new place stored before the v1.1 (10) requirements is replayed; the same payload never creates a report", async () => {
+  const h = await harness();
+  const device = await registered(h);
+  const legacy = (idempotencyKey: string) => ({ schemaVersion: 3, type: "missing", installId: INSTALL, idempotencyKey,
+    proposedLocation: { latitude: 35.7, longitude: 139.7 }, claim: { spotType: "unknown" } });
+  const key = newKey();
+  // Stored as the earlier Worker did: the report and its receipt commit together.
+  const stored = ReportPayloadV3Legacy.parse(legacy(key)) as ReportPayloadV3;
+  const digest = await idempotencyDigest(device.keyIdBase64, key);
+  const requestHash = await requestSha256(stored);
+  const original = await createReport(h.db as unknown as Db, stored, { now: new Date(), attestationStatus: "verified", submitterHash: "a".repeat(64),
+    after: (reportId, receivedAt) => [receiptStatement(h.db as unknown as Db, digest, reportId, requestHash, receivedAt)] });
+  const retry = await send(h, await attempt(h, device, legacy(key)));
+  assert.deepEqual([retry.status, retry.json.reportId], [200, original.reportId], "the existing receipt answers the retry");
+  const fresh = await send(h, await attempt(h, device, legacy(newKey())));
+  assert.equal(fresh.status, 400, "without a receipt the old shape is a refusal");
+  assert.deepEqual([reports(h.db), receipts(h.db)], [1, 1]);
 });
 
 test("G: the first attempt's challenge and assertion are never accepted again", async () => {
@@ -402,7 +421,7 @@ const GOLDEN = "6c1b04d1d7552ad6ddeda50bacf7a47909f3174e4c436cff16b474fe0fe4c274
 
 test("canonical meaning: quantization, -0, Unicode normalization and consent", async () => {
   const pin = (latitude: number, longitude: number) => ReportPayloadV3.parse({ schemaVersion: 3, idempotencyKey: "0".repeat(64), type: "missing",
-    installId: INSTALL, proposedLocation: { latitude, longitude } }) as any;
+    installId: INSTALL, proposedLocation: { latitude, longitude }, claim: { spotType: "ashtray", hostName: "東口" } }) as any;
   // Pins the store quantizes to one value hash alike; -0 is 0; a pin the store can tell apart does not.
   assert.equal(await requestSha256(pin(35.123454, 139.0000001)), await requestSha256(pin(35.1234549, 139)));
   assert.equal(await requestSha256(pin(-0.000001, -0)), await requestSha256(pin(0, 0)));

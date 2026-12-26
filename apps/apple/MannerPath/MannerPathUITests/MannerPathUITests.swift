@@ -69,6 +69,17 @@ class MannerPathUITestCase: XCTestCase {
     }
 
     // Scrolls the frontmost scroll view until the element is hittable.
+    /// The step bar (Back / Next) floats over the bottom of the form: bring a control fully above it before tapping.
+    func revealAboveStepBar(_ control: XCUIElement) {
+        let bar = app.buttons["report.step.next"]
+        var drags = 0
+        while bar.exists && control.exists && control.frame.maxY > bar.frame.minY - 8 && drags < 4 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.6)).press(forDuration: 0.05,
+                thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.4)))
+            drags += 1
+        }
+    }
+
     func scrollTo(_ element: XCUIElement, upwards: Bool = false, maxSwipes: Int = 60, file: StaticString = #filePath, line: UInt = #line) {
         var swipes = 0
         while !(element.exists && element.isHittable) && swipes < maxSwipes {
@@ -993,19 +1004,26 @@ final class G_VisualAuditUITests: MannerPathUITestCase {
         add.tap()
         XCTAssertTrue(app.navigationBars["喫煙場所を追加"].waitForExistence(timeout: 10))
         screenshot("30-add-place")
-        app.buttons["地図でピンを選ぶ"].tap()
-        XCTAssertTrue(app.navigationBars["提案するピンを選ぶ"].waitForExistence(timeout: 10))
-        app.buttons["地図の中心を使用"].tap()
-        // The provisional pin is a standard MapKit marker (MannerPath Yellow), labelled for VoiceOver.
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == '提案するピン'")).firstMatch.waitForExistence(timeout: 5))
-        let confirm = app.buttons["提案するピンを確定"]
-        scrollTo(confirm)
-        screenshot("31-add-place-pin")
-        confirm.tap()
-        let duplicate = text("これではありませんか？")
+        // Step 1: the centre pin starts on the map's visual centre, beside a listed place; the duplicate check sits
+        // on the same screen.
+        let duplicate = textContaining("この場所ならタップ")
         XCTAssertTrue(duplicate.waitForExistence(timeout: 10), "No duplicate warning for a pin beside a listed place")
         scrollTo(duplicate)
         screenshot("32-add-place-duplicate")
+        // Step 2: the two required answers. Step 3: review and terms.
+        app.buttons["report.pin.confirm"].tap()
+        let name = app.textFields["report.claim.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("駅東口の喫煙所")
+        // The keyboard's own Done key (submitLabel .done) ends the one-line name, as on a device.
+        name.typeText("\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Done on the keyboard ends editing the name")
+        app.buttons["report.claim.type"].tap()
+        app.buttons["灰皿"].firstMatch.tap()
+        let next = app.buttons["report.step.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10) && next.isEnabled)
+        next.tap()
         let terms = app.buttons["報告に関する規約を読む"]
         scrollTo(terms)
         screenshot("33-add-place-consent")

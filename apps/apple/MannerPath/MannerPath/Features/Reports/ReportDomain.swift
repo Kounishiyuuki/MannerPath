@@ -85,7 +85,8 @@ nonisolated enum ReportTerms {
 }
 
 /// What a new-spot report states about the place (ADR-0012, docs/API.md `claim`). Values are wire strings; `nil`
-/// means "not stated". The place type is the one required answer: a shop or café alone is not a smoking place.
+/// means "not stated". A new place needs a chosen type ("unknown" is the unanswered state, never sent) and a name that
+/// identifies it, which may be informal ("○○駅東口の喫煙所"). A shop or café alone is not a smoking place.
 nonisolated struct ReportClaim: Codable, Equatable, Sendable {
     var spotType: String = "unknown"
     var spotSubtype: String? = nil
@@ -99,6 +100,24 @@ nonisolated struct ReportClaim: Codable, Equatable, Sendable {
     var hoursNote: String? = nil
 
     static let hostNameMaxLength = 80
+
+    /// The longest whole-character prefix that fits the API's UTF-16 limit, so an emoji is never split.
+    static func clipped(_ text: String, toUTF16 limit: Int) -> String {
+        var count = 0
+        var end = text.startIndex
+        for index in text.indices {
+            let width = text[index].utf16.count
+            if count + width > limit { break }
+            count += width
+            end = text.index(after: index)
+        }
+        return String(text[..<end])
+    }
+
+    /// A name of only spaces does not identify a place; the server applies the same rule.
+    /// JavaScript's `trim()` (the API's blank check) also removes U+FEFF, which Foundation's set does not.
+    private static let apiTrimmed = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
+    var hasPlaceName: Bool { !(hostName ?? "").trimmingCharacters(in: Self.apiTrimmed).isEmpty }
     static let hoursNoteMaxLength = 120
 }
 
@@ -222,6 +241,7 @@ nonisolated enum ReportValidationError: Error, Equatable, Sendable {
     case missingSpotID, unexpectedSpotID, missingProposedLocation, unexpectedProposedLocation
     case invalidCoordinate, outsideServiceArea, invalidObservedDay, emptyNote, noteTooLong, bodyTooLarge, termsNotAccepted
     case unexpectedClaim, invalidClaim, unsupportedReportType, invalidCorrection
+    case missingPlaceName, missingSpotType
     case invalidIdempotencyKey
 }
 
@@ -285,7 +305,12 @@ nonisolated struct ReportRequest: Encodable, Sendable {
         }
         // The claim travels only on a new-spot report, and only to a deployment that accepts it.
         if draft.claim != nil && draft.type != .missing { throw ReportValidationError.unexpectedClaim }
-        if let claim = draft.claim, limits.acceptsNewSpotClaim, !isValid(claim) { throw ReportValidationError.invalidClaim }
+        if draft.type == .missing, limits.acceptsNewSpotClaim {
+            // A new place always says what it is and what it is called (services/api/src/reports/dto.ts NewSpotClaim).
+            guard let claim = draft.claim, claim.spotType != "unknown" else { throw ReportValidationError.missingSpotType }
+            guard claim.hasPlaceName else { throw ReportValidationError.missingPlaceName }
+            guard isValid(claim) else { throw ReportValidationError.invalidClaim }
+        }
         if draft.type.isExistingSpotFinding && !limits.acceptsExistingSpotFindings { throw ReportValidationError.unsupportedReportType }
         // A correction travels only on its own report type, only to a deployment that accepts it; to an older one the
         // report goes without it (the note can still say it).
@@ -320,8 +345,9 @@ nonisolated struct ReportRequest: Encodable, Sendable {
     private static func isValid(_ claim: ReportClaim) -> Bool {
         if claim.spotSubtype != nil && claim.spotType == "unknown" { return false }
         if claim.accessDetail != nil && claim.accessType != "facilityOnly" { return false }
-        if let name = claim.hostName, name.isEmpty || name.count > ReportClaim.hostNameMaxLength { return false }
-        if let hours = claim.hoursNote, hours.isEmpty || hours.count > ReportClaim.hoursNoteMaxLength { return false }
+        // The API counts UTF-16 code units (JavaScript string length), not Swift characters.
+        if let name = claim.hostName, name.isEmpty || name.utf16.count > ReportClaim.hostNameMaxLength { return false }
+        if let hours = claim.hoursNote, hours.isEmpty || hours.utf16.count > ReportClaim.hoursNoteMaxLength { return false }
         return true
     }
 

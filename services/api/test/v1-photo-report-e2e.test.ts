@@ -55,7 +55,7 @@ const HERE = { latitude: 35.60001, longitude: 139.60001 };
 const NEAR = { latitude: 35.60005, longitude: 139.60004 };
 const NOTE = "E2E非公開メモ PRV-8841";
 const INSTALL = "8f1c4d2e-0a3b-4c5d-8e9f-0a1b2c3d4e5f";
-const CLAIM = { spotType: "ashtray", hostType: "convenienceStore", environment: "outdoor", accessType: "public" };
+const CLAIM = { spotType: "ashtray", hostType: "convenienceStore", environment: "outdoor", accessType: "public", hostName: "駅前の灰皿" };
 const EXIF_TEXT = "GPSLatitude=35.60001;Device=PRIVATE-PHONE";
 
 // ---- TEST ONLY simulation of the future #124 approval (same as the readiness tests) ---------------------------------
@@ -131,6 +131,15 @@ const photoInput = (reportId: string, seed: number) => ({ schemaVersion: 2, repo
   acceptedTermsVersion: TERMS, mediaType: "image/jpeg", image: base64Encode(phoneJpeg(seed)) });
 
 /** STEP 1 for one device: an attested report and `photos` uploads; returns the report and photo IDs. */
+/** Fixture only: turns a stored report into the untyped row an older client could store. The update triggers keep
+ * stored reports immutable, so they are lifted for this one update and restored with their original SQL. */
+function asLegacyUntypedRow(db: SqliteD1, reportId: string) {
+  const triggers = db.raw.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'reports' AND sql LIKE '%BEFORE UPDATE%'").all() as Row[];
+  for (const t of triggers) db.raw.exec(`DROP TRIGGER ${t.name}`);
+  db.raw.prepare("UPDATE reports SET claim_spot_type = 'unknown' WHERE report_id = ?").run(reportId);
+  for (const t of triggers) db.raw.exec(t.sql);
+}
+
 async function submitWithPhotos(h: Intake, photos: number, at = HERE, claim: Row | null = CLAIM) {
   const d = await h.device();
   const res = await h.report(d, newPlace(at, claim));
@@ -236,8 +245,13 @@ test("STEP 2+3: the operator reviews photos and the report; every gate state sho
   await acceptAndQueue(h, bare.reportId);
   await assert.rejects(proposeReported(h, bare.reportId), /photos: none/);
 
-  // Approved photo but no stated spot type: the other premises still refuse a single-report listing.
-  const vague = await submitWithPhotos(h, 1, { latitude: 35.7, longitude: 139.7 }, null);
+  // A new place without a claim (no type, no name) is refused at intake since v1.1 (10)...
+  const claimless = await h.report(await h.device(), newPlace({ latitude: 35.7, longitude: 139.7 }, null));
+  assert.equal(claimless.status, 400, await claimless.clone().text());
+  // ...but a row stored before that (build 9 could send one) still meets the downstream gate. Simulated by clearing
+  // the stated type: approved photo but no stated spot type still refuses a single-report listing.
+  const vague = await submitWithPhotos(h, 1, { latitude: 35.7, longitude: 139.7 });
+  asLegacyUntypedRow(h.reports, vague.reportId);
   await acceptAndQueue(h, vague.reportId);
   await decidePhoto(h, vague.photoIds[0], "approved");
   assert.equal(await newSpotPhotoGate(h.reports, vague.reportId, APPLY), "approved");
