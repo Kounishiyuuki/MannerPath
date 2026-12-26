@@ -869,6 +869,10 @@ export async function buildMultiSourcePromotionBundle(
   const anchors = releases.filter((r, i) => i === 0 || releases[i - 1].source_id !== r.source_id);
   const anchorIds = anchors.map((r) => Number(r.release_id));
 
+  // Scrubbed archive rows outlive their releases; a bundle without the archive table would drop them (ADR-0025).
+  if (additiveSources.size === 0 && await db.prepare("SELECT 1 AS n FROM community_publication_archive LIMIT 1").first()) {
+    fail("community archive rows exist but no community release is carried; promote with v4, which carries them");
+  }
   const specs = additiveSources.size > 0 ? ADDITIVE_TABLES : MULTI_SOURCE_TABLES;
   const rows = new Map<string, Row[]>();
   const releaseOrder = new Map(releaseIds.map((id, i) => [id, i]));

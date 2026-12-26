@@ -326,6 +326,13 @@ test("a spot held for personal information is scrubbed: no listing content survi
     await assert.rejects(liftCommunitySpotHold(db, { spotId, operationId: "hold-pii-0001", basis: "correctedAndReviewed", liftedBy: "operator", now: new Date("2026-11-15T00:00:00Z") }), /scrubbed/);
     assert.equal((await holdCommunitySpot(db, { spotId, reason: "personalInformation", heldBy: "operator", operationId: "hold-pii-0001", now: new Date("2026-11-15T00:00:00Z") })).status, "alreadyApplied");
     assert.deepEqual(await publishAcceptedNewSpots(reports, db, { decidedBy: "operator", now: new Date("2026-11-15T00:00:00Z") }), []);
+    // The recovery import of the original artifact is refused: scrubbed content never comes back.
+    const original = new TextEncoder().encode(String(rows(g2, "SELECT artifact_json AS a FROM community_publication_archive")[0].a));
+    const reimport = await importCommunityArtifact(db, original, { now: new Date("2026-11-15T00:00:00Z") });
+    assert.equal(reimport.status === "refused" && reimport.reason, "scrubbed");
+    // Its operation ID stays used for every other spot.
+    const other = (await entries(p3)).keys().next().value!;
+    await assert.rejects(holdCommunitySpot(db, { spotId: other, reason: "other", heldBy: "operator", operationId: "hold-pii-0001", now: new Date("2026-11-15T00:00:00Z") }), /was used on/);
     return { added: [], held: [], lifted: [] };
   } });
   assert.equal(rows(p4, "SELECT count(*) AS n FROM community_publication_archive WHERE scrubbed_at IS NOT NULL")[0].n, 1);
