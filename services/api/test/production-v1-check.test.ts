@@ -24,7 +24,7 @@ const base = (over: Partial<Observed> = {}): Observed => ({
   config: v1Config(false), readiness: { status: 200, body: { state: "completed" } },
   photoUpload: { status: 503, error: "photoEvidenceDisabled" },
   registrationChallenge: { status: 503, error: "attestationUnavailable" },
-  buildNumbers: ["9", "9"], terms: draft, termsFileSha256: draft.documentSha256, ...over,
+  buildNumbers: ["10", "10"], terms: draft, termsFileSha256: draft.documentSha256, ...over,
 });
 const failed = (stage: Stage, o: Observed) => evaluate(stage, o).filter(([, r]) => r === "fail").map(([n]) => n);
 const allReviews = (over: Partial<MigrationReview> = {}): MigrationReview[] => (["DB", "REPORTS_DB"] as const).flatMap((database) =>
@@ -82,7 +82,7 @@ test("before-db: exactly the expected unapplied migrations on both databases, ea
 });
 
 test("local checks: build 9 everywhere and the terms bytes match their registered hash", () => {
-  assert.equal(failed("after-deploy", base({ buildNumbers: ["9", "8"] })).length, 1);
+  assert.equal(failed("after-deploy", base({ buildNumbers: ["10", "9"] })).length, 1);
   assert.equal(failed("after-deploy", base({ termsFileSha256: "0".repeat(64) })).length, 1);
 });
 
