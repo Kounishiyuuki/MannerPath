@@ -6,7 +6,7 @@
 ## 1. 何が変わるか
 
 ファイル：`services/api/migrations/0036_community_publication_archive.sql`
-（SHA-256 `f7123317bf503d5fe62ac58c9729dbf12b4d527bff0791b63da1cd1e3d657d98`、311 行。全文はこのファイルです）
+（SHA-256 `bd6b331f722c00a0c4cd523356a2cfe14b6b94da495752989a4081f4fdf72401`、313 行。全文はこのファイルです）
 
 | 種類 | 名前 | 内容 |
 | --- | --- | --- |
